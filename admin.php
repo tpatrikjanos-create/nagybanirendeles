@@ -8,6 +8,10 @@
  *   login          – belépés jelszóval, visszaad egy 12 órás belépési kulcsot
  *   save           – a terméklista mentése (catalog.json), előtte biztonsági másolat
  *   upload         – termékkép feltöltése (a "kepek" mappába, átméretezve)
+ *   pexels_status  – be van-e állítva a Pexels API-kulcs
+ *   pexels_key     – a Pexels API-kulcs mentése (a rendelesek/admin.json-ba, a weboldalban nem látszik)
+ *   pexels_search  – fotók keresése a Pexelsen (ingyenes, kereskedelmi célra is használható képek)
+ *   pexels_pick    – a kiválasztott Pexels-fotó letöltése, négyzetesre vágása és mentése a "kepek" mappába
  *
  * A jelszó a "rendelesek/admin.json" fájlban van, titkosítva (hash).
  * Elfelejtett jelszó: a cPanel Fájlkezelőben töröld a rendelesek/admin.json fájlt,
@@ -66,6 +70,51 @@ function throttle(string $bucket, int $max, int $window): void {
     if ($over) fail(429, 'Túl sok próbálkozás. Várj 10 percet.');
 }
 
+/** Kép négyzetesre vágása középről, kicsinyítése és mentése a kepek mappába. Visszaadja az útvonalat. */
+function save_square(string $bin, string $id): string {
+    $src = @imagecreatefromstring($bin);
+    if (!$src) fail(415, 'A képet nem sikerült beolvasni.');
+    if (!is_dir(IMG_DIR)) @mkdir(IMG_DIR, 0755, true);
+    $w = imagesx($src); $h = imagesy($src); $side = min($w, $h);
+    $size = min(IMG_MAX_PX, $side);
+    $dst = imagecreatetruecolor($size, $size);
+    imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
+    imagecopyresampled($dst, $src, 0, 0, (int)(($w - $side) / 2), (int)(($h - $side) / 2), $size, $size, $side, $side);
+    $name = $id . '-' . substr(bin2hex(random_bytes(4)), 0, 6);
+    $useWebp = function_exists('imagewebp');
+    $path = 'kepek/' . $name . ($useWebp ? '.webp' : '.jpg');
+    $ok = $useWebp ? imagewebp($dst, __DIR__ . '/' . $path, 82) : imagejpeg($dst, __DIR__ . '/' . $path, 85);
+    imagedestroy($src); imagedestroy($dst);
+    if (!$ok) fail(500, 'A képet nem sikerült menteni.');
+    return $path;
+}
+
+/** Egyszerű HTTPS GET (curl, ha van; különben file_get_contents). */
+function http_get(string $url, array $headers = [], int $max = MAX_UPLOAD): array {
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3,
+            CURLOPT_TIMEOUT => 25, CURLOPT_HTTPHEADER => $headers, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_USERAGENT => 'NagybaniGastro/1.0']);
+        $body = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+        return [$code, $body === false ? '' : substr((string)$body, 0, $max + 1)];
+    }
+    $ctx = stream_context_create(['http' => ['timeout' => 25, 'header' => implode("\r\n", array_merge($headers, ['User-Agent: NagybaniGastro/1.0'])), 'ignore_errors' => true]]);
+    $body = @file_get_contents($url, false, $ctx, 0, $max + 1);
+    $code = 0;
+    foreach ($http_response_header ?? [] as $hl) if (preg_match('#^HTTP/\S+\s+(\d+)#', $hl, $m)) $code = (int)$m[1];
+    return [$code, (string)$body];
+}
+function pexels(string $path, array $cfg): array {
+    if (empty($cfg['pexels'])) fail(409, 'Nincs beállítva a Pexels API-kulcs.');
+    [$code, $body] = http_get('https://api.pexels.com/v1/' . $path, ['Authorization: ' . $cfg['pexels']], 2 * 1024 * 1024);
+    if ($code === 401 || $code === 403) fail(401, 'A Pexels nem fogadta el az API-kulcsot. Ellenőrizd a beállításoknál.');
+    if ($code === 429) fail(429, 'Elfogyott az óránkénti Pexels-keret. Próbáld újra később.');
+    $d = json_decode($body, true);
+    if ($code !== 200 || !is_array($d)) fail(502, 'A Pexels most nem érhető el.');
+    return $d;
+}
+
 // Képfeltöltésnél multipart, minden másnál JSON
 $isUpload = isset($_POST['action']) && $_POST['action'] === 'upload';
 $in = $isUpload ? $_POST : (json_decode((string)file_get_contents('php://input'), true) ?: []);
@@ -119,7 +168,7 @@ case 'save':
         $products[] = [
             'id' => $id, 'name' => $name, 'cat' => $cat, 'units' => $pu, 'variants' => $variants,
             'orderable' => !empty($p['orderable']), 'cleaned' => !empty($p['cleaned']),
-            'hidden' => !empty($p['hidden']), 'image' => $img,
+            'hidden' => !empty($p['hidden']), 'image' => $img, 'q' => $str($p['q'] ?? '', 60),
         ];
     }
     $catalog = ['version' => (int)($c['version'] ?? 1), 'updatedAt' => gmdate('c'), 'units' => $units, 'products' => $products];
@@ -139,21 +188,44 @@ case 'upload':
     if ($f['size'] > MAX_UPLOAD) fail(413, 'A kép legfeljebb 8 MB lehet.');
     $info = @getimagesize($f['tmp_name']);
     if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP, IMAGETYPE_GIF], true)) fail(415, 'Csak JPG, PNG, WEBP vagy GIF kép tölthető fel.');
-    $src = @imagecreatefromstring((string)file_get_contents($f['tmp_name']));
-    if (!$src) fail(415, 'A képet nem sikerült beolvasni.');
-    // Négyzetes kivágás középről, majd átméretezés
-    $w = imagesx($src); $h = imagesy($src); $side = min($w, $h);
-    $size = min(IMG_MAX_PX, $side);
-    $dst = imagecreatetruecolor($size, $size);
-    imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
-    imagecopyresampled($dst, $src, 0, 0, (int)(($w - $side) / 2), (int)(($h - $side) / 2), $size, $size, $side, $side);
-    $name = $id . '-' . substr(bin2hex(random_bytes(4)), 0, 6);
-    $useWebp = function_exists('imagewebp');
-    $path = 'kepek/' . $name . ($useWebp ? '.webp' : '.jpg');
-    $ok = $useWebp ? imagewebp($dst, __DIR__ . '/' . $path, 82) : imagejpeg($dst, __DIR__ . '/' . $path, 85);
-    imagedestroy($src); imagedestroy($dst);
-    if (!$ok) fail(500, 'A képet nem sikerült menteni.');
+    $path = save_square((string)file_get_contents($f['tmp_name']), $id);
     out(200, ['ok' => true, 'image' => $path]);
+
+case 'pexels_status':
+    out(200, ['ok' => true, 'hasKey' => !empty($cfg['pexels'])]);
+
+case 'pexels_key':
+    $k = trim((string)($in['key'] ?? ''));
+    if ($k !== '' && !preg_match('/^[A-Za-z0-9]{20,100}$/', $k)) fail(422, 'Ez nem úgy néz ki, mint egy Pexels API-kulcs.');
+    if ($k === '') unset($cfg['pexels']); else $cfg['pexels'] = $k;
+    save_cfg($cfg);
+    out(200, ['ok' => true, 'hasKey' => $k !== '']);
+
+case 'pexels_search':
+    throttle('pexels', 180, 3600);
+    $q = mb_substr(trim((string)($in['q'] ?? '')), 0, 80);
+    if ($q === '') fail(422, 'Adj meg keresőszót.');
+    $page = max(1, min(20, (int)($in['page'] ?? 1)));
+    $d = pexels('search?' . http_build_query(['query' => $q, 'per_page' => 15, 'page' => $page, 'orientation' => 'square']), $cfg);
+    $photos = array_map(fn($p) => [
+        'id' => (int)$p['id'], 'thumb' => (string)($p['src']['medium'] ?? ''), 'alt' => (string)($p['alt'] ?? ''),
+        'by' => (string)($p['photographer'] ?? ''), 'url' => (string)($p['url'] ?? ''),
+    ], (array)($d['photos'] ?? []));
+    out(200, ['ok' => true, 'photos' => $photos, 'more' => !empty($d['next_page'])]);
+
+case 'pexels_pick':
+    throttle('pexels', 180, 3600);
+    $id = preg_replace('/[^a-z0-9-]/', '', strtolower((string)($in['id'] ?? '')));
+    $photo = (int)($in['photo'] ?? 0);
+    if ($id === '' || $photo <= 0) fail(422, 'Hiányzó adat.');
+    $d = pexels('photos/' . $photo, $cfg);
+    $src = (string)($d['src']['large'] ?? $d['src']['original'] ?? '');
+    if (!preg_match('#^https://images\.pexels\.com/#', $src)) fail(502, 'Érvénytelen képcím a Pexelstől.');
+    [$code, $bin] = http_get($src);
+    if ($code !== 200 || $bin === '') fail(502, 'A képet nem sikerült letölteni.');
+    if (strlen($bin) > MAX_UPLOAD) fail(413, 'A kép túl nagy.');
+    $path = save_square($bin, $id);
+    out(200, ['ok' => true, 'image' => $path, 'by' => (string)($d['photographer'] ?? '')]);
 
 default:
     fail(400, 'Ismeretlen művelet.');
