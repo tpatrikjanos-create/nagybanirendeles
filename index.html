@@ -483,6 +483,14 @@ body.lock .fab,body.s3 .fab{opacity:0;pointer-events:none}
 .ai-foot{margin:14px 2px 0;font-size:13px;color:var(--ink-2)}
 .ai-foot a{color:var(--green-d);font-weight:800;text-decoration:none}
 
+
+/* AI fül: színes gömb, hogy kiemelkedjen */
+.tab-ai .ti{display:grid;place-items:center}
+.tab-ai .orb{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;background:conic-gradient(from 210deg,#2f8a3c,#3b8ea5,#8a4fb0,#f0882a,#2f8a3c);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55),0 4px 10px -4px rgba(138,79,176,.6)}
+.tab-ai .orb svg{width:15px;height:15px}
+.tab-ai .soon{position:absolute;top:-2px;right:-4px;width:9px;height:9px;border-radius:50%;background:#f0882a;box-shadow:0 0 0 2px #fff}
+.tab-ai{color:var(--ink)}
+
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 
 @media (max-width:699px){
@@ -536,8 +544,6 @@ body.lock .fab,body.s3 .fab{opacity:0;pointer-events:none}
       </section>
 
 
-      <div class="sec-h" id="cats-h"><h2>Kategóriák</h2><p id="cats-n"></p></div>
-      <nav class="cats" id="cats" aria-label="Kategóriák"></nav>
     </div>
 
     <div class="layout">
@@ -646,9 +652,9 @@ body.lock .fab,body.s3 .fab{opacity:0;pointer-events:none}
   </div>
   <nav class="tabbar" aria-label="Fő navigáció">
     <button class="tab on" type="button" data-tab="home"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 4l8.5 6.5V20a1 1 0 0 1-1 1H15v-6h-6v6H4.5a1 1 0 0 1-1-1z"/></svg></span>Főoldal</button>
-    <button class="tab" type="button" data-tab="cats"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></svg></span>Kategóriák</button>
     <button class="tab" type="button" data-tab="search"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></span>Keresés</button>
     <button class="tab" type="button" data-tab="cart"><span class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2.5l2.2 11h10.6L20.5 7.5H6.7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg><em id="tab-n"></em></span>Kosár</button>
+    <button class="tab tab-ai" type="button" data-tab="ai" aria-haspopup="dialog"><span class="ti"><span class="orb"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></span><i class="soon" id="ai-soon" title="Hamarosan"></i></span>AI</button>
   </nav>
 </div>
 
@@ -688,7 +694,6 @@ body.lock .fab,body.s3 .fab{opacity:0;pointer-events:none}
 </div>
 
 <!-- Lebegő AI-gomb és panel -->
-<button class="fab" id="fab" type="button" aria-haspopup="dialog"><span class="orb"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg></span><span class="tx">Rendelés AI-val</span><em id="fab-soon">hamarosan</em></button>
 <div class="sheet" id="aiSheet" role="dialog" aria-modal="true" aria-labelledby="ai-h">
   <div class="grab"></div>
   <div class="p-head"><div><h3 id="ai-h">Rendelés AI-val</h3><small>Mondja, fotózza vagy írja le, mi összerakjuk a kosarat.</small></div><button class="x" type="button" data-close aria-label="Bezárás">×</button></div>
@@ -924,9 +929,6 @@ function fmtShort(iso){ const d = isoDate(iso); return `${WD[d.getUTCDay()]}, ${
    ========================================================= */
 function renderChips(){
   const cats = [...new Set(PRODUCTS.map(p=>p.cat))];
-  $("#cats").innerHTML = cats.map(c => { const [k,col] = catStyle(c);
-    return `<button class="cg pane" type="button" style="--c:${col}" data-cat="${esc(c)}"><span class="t">${icon(k)}</span>${esc(c)}</button>`; }).join("");
-  $("#cats-n").textContent = `${PRODUCTS.length} termék`;
   $("#chips").innerHTML = cats.map(c => { const [k,col] = catStyle(c);
     return `<button class="chip" type="button" style="--c:${col}" data-cat="${esc(c)}"><span class="t">${icon(k)}</span>${esc(c)}</button>`; }).join("");
 }
@@ -1487,7 +1489,6 @@ function scrollToCat(cat){
   const y = g.getBoundingClientRect().top + scrollY - $("#head").offsetHeight - $("#tools").offsetHeight - 20;
   window.scrollTo({top:y, behavior: reduced() ? "auto" : "smooth"}); setActiveChip(cat);
 }
-$("#cats").addEventListener("click", e => { const b = e.target.closest("[data-cat]"); if(b) scrollToCat(b.dataset.cat); });
 function focusSearch(){
   if(state.step !== 1) showStep(1);
   window.scrollTo({top:0, behavior: reduced() ? "auto" : "smooth"});
@@ -1498,15 +1499,10 @@ $(".tabbar").addEventListener("click", e => {
   const t = e.target.closest("[data-tab]"); if(!t) return;
   const k = t.dataset.tab;
   if(k === "cart"){ showSheet($("#cartSheet")); return; }
+  if(k === "ai"){ showSheet($("#aiSheet")); return; }
   setTab(k);
   if(k === "home"){ if(state.step !== 1) showStep(1); else window.scrollTo({top:0, behavior: reduced() ? "auto" : "smooth"}); }
   else if(k === "search") focusSearch();
-  else if(k === "cats"){
-    if(state.step !== 1) showStep(1);
-    if(state.q){ state.q = ""; $("#q").value = ""; renderList(); }
-    setTimeout(() => { const y = $("#cats-h").getBoundingClientRect().top + scrollY - $("#head").offsetHeight - 20;
-      window.scrollTo({top:y, behavior: reduced() ? "auto" : "smooth"}); }, 30);
-  }
 });
 /* Ctrl F vagy / : keresés */
 document.addEventListener("keydown", e => {
@@ -1598,9 +1594,8 @@ const AI_OPTS = [
 ];
 function renderAI(){
   $("#ai-opts").innerHTML = AI_OPTS.map(([k,t,d,ic,tint]) => `<button class="ai-opt" type="button" data-act="${k}" style="--tint:${tint}"><i>${ic}</i><span><b>${t}</b><span>${esc(d)}</span></span>${AI_LIVE[k] ? "" : "<em>Hamarosan</em>"}</button>`).join("");
-  $("#fab-soon").hidden = AI_OPTS.some(o => AI_LIVE[o[0]]);
+  $("#ai-soon").hidden = AI_OPTS.some(o => AI_LIVE[o[0]]);
 }
-$("#fab").addEventListener("click", () => showSheet($("#aiSheet")));
 /* megáll, ha hozzáér vagy fölé viszi az egeret; lapozás húzással */
 let sx = null, moved = false;
 $("#stage").addEventListener("pointerenter", e => { if(e.pointerType === "mouse") pauseNews(true); });
