@@ -163,12 +163,15 @@ case 'save':
             $opts = array_values(array_unique(array_filter(array_map(fn($o) => $str($o, 30), (array)$p['variants']['options']))));
             if ($opts) $variants = ['label' => $str($p['variants']['label'] ?? 'Változat', 30) ?: 'Változat', 'options' => $opts];
         }
+        $okImg = fn($v) => preg_match('#^(kepek|termekkepek)/[a-z0-9-]+\.(jpg|webp)$#', (string)$v) === 1;
         $img = (string)($p['image'] ?? '');
-        if ($img !== '' && !preg_match('#^kepek/[a-z0-9-]+\.(jpg|webp)$#', $img)) $img = '';
+        if ($img !== '' && !$okImg($img)) $img = '';
+        $images = array_values(array_unique(array_filter((array)($p['images'] ?? []), $okImg)));
+        if ($img !== '' && !in_array($img, $images, true)) array_unshift($images, $img);
         $products[] = [
             'id' => $id, 'name' => $name, 'cat' => $cat, 'units' => $pu, 'variants' => $variants,
             'orderable' => !empty($p['orderable']), 'cleaned' => !empty($p['cleaned']),
-            'hidden' => !empty($p['hidden']), 'image' => $img, 'q' => $str($p['q'] ?? '', 60),
+            'hidden' => !empty($p['hidden']), 'image' => $img, 'images' => array_slice($images, 0, 24), 'q' => $str($p['q'] ?? '', 60),
         ];
     }
     $catalog = ['version' => (int)($c['version'] ?? 1), 'updatedAt' => gmdate('c'), 'units' => $units, 'products' => $products];
