@@ -8,6 +8,10 @@
  *   login          – belépés jelszóval, visszaad egy 12 órás belépési kulcsot
  *   save           – a terméklista mentése (catalog.json), előtte biztonsági másolat
  *   upload         – termékkép feltöltése (a "kepek" mappába, átméretezve)
+ *   ai_status / ai_key – Claude API-kulcs (AI rendelésfelvétel) állapota és mentése
+ *   inbox_*        – beérkezett e-mailes / fotós rendelések: lista, megnyitás, kép, új (beillesztés/fotó), újraelemzés, elfogadás, elutasítás
+ *   summary        – összesítő egy szállítási napra (termékenként és konyhánként)
+ *   alias          – konyhanevek összevonása az összesítőben;  order_cancel – rendelés kivétele az összesítőből
  *   pexels_status  – be van-e állítva a Pexels API-kulcs
  *   pexels_key     – a Pexels API-kulcs mentése (a rendelesek/admin.json-ba, a weboldalban nem látszik)
  *   pexels_search  – fotók keresése a Pexelsen (ingyenes, kereskedelmi célra is használható képek)
@@ -114,6 +118,19 @@ function pexels(string $path, array $cfg): array {
     if ($code !== 200 || !is_array($d)) fail(502, 'A Pexels most nem érhető el.');
     return $d;
 }
+
+require __DIR__ . '/ai-lib.php';
+
+/** Rendelésnapló beolvasása (minden webes és elfogadott rendelés). */
+function read_orders(): array {
+    $f = DATA_DIR . '/orders.jsonl'; $out = [];
+    if (!is_file($f)) return $out;
+    foreach (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $l) { $o = json_decode($l, true); if (is_array($o)) $out[] = $o; }
+    return $out;
+}
+function jfile(string $name): array { $f = DATA_DIR . '/' . $name; return is_file($f) ? (json_decode((string)file_get_contents($f), true) ?: []) : []; }
+function jsave(string $name, array $d): void { file_put_contents(DATA_DIR . '/' . $name, json_encode($d, JSON_UNESCAPED_UNICODE), LOCK_EX); }
+function norm_company(string $c): string { return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $c))); }
 
 // Képfeltöltésnél multipart, minden másnál JSON
 $isUpload = isset($_POST['action']) && $_POST['action'] === 'upload';
@@ -229,6 +246,144 @@ case 'pexels_pick':
     if (strlen($bin) > MAX_UPLOAD) fail(413, 'A kép túl nagy.');
     $path = save_square($bin, $id);
     out(200, ['ok' => true, 'image' => $path, 'by' => (string)($d['photographer'] ?? '')]);
+
+/* ---------- AI rendelésfelvétel ---------- */
+case 'ai_status':
+    out(200, ['ok' => true, 'hasKey' => !empty($cfg['anthropic']), 'model' => AI_MODEL, 'catalog' => is_file(CATALOG)]);
+
+case 'ai_key':
+    $k = trim((string)($in['key'] ?? ''));
+    if ($k !== '' && !preg_match('/^sk-ant-[A-Za-z0-9_\-]{20,200}$/', $k)) fail(422, 'Ez nem úgy néz ki, mint egy Claude API-kulcs (sk-ant-… kezdetű).');
+    if ($k === '') unset($cfg['anthropic']); else $cfg['anthropic'] = $k;
+    save_cfg($cfg);
+    out(200, ['ok' => true, 'hasKey' => $k !== '']);
+
+case 'inbox_list':
+    $list = [];
+    foreach (glob(inbox_dir() . '/*.json') ?: [] as $f) {
+        $it = json_decode((string)file_get_contents($f), true); if (!is_array($it)) continue;
+        $list[] = ['id' => $it['id'], 'source' => $it['source'], 'status' => $it['status'], 'receivedAt' => $it['receivedAt'],
+            'from' => $it['from'] ?? '', 'subject' => $it['subject'] ?? '', 'company' => $it['parsed']['company'] ?? '',
+            'items' => count($it['parsed']['items'] ?? []), 'unknown' => count($it['parsed']['unknown'] ?? []),
+            'orderNo' => $it['orderNo'] ?? '', 'error' => $it['parseError'] ?? ''];
+    }
+    usort($list, fn($a, $b) => strcmp($b['receivedAt'], $a['receivedAt']));
+    out(200, ['ok' => true, 'items' => array_slice($list, 0, 200)]);
+
+case 'inbox_get':
+    $it = inbox_load((string)($in['id'] ?? '')); if (!$it) fail(404, 'Nem található.');
+    out(200, ['ok' => true, 'item' => $it]);
+
+case 'inbox_file':
+    $it = inbox_load((string)($in['id'] ?? '')); if (!$it) fail(404, 'Nem található.');
+    $fn = (string)($in['file'] ?? '');
+    if (!in_array($fn, (array)$it['files'], true)) fail(404, 'Nem található.');
+    out(200, ['ok' => true, 'data' => 'data:image/jpeg;base64,' . base64_encode((string)file_get_contents(inbox_dir() . '/' . $fn))]);
+
+case 'inbox_add':   // admin: beillesztett levélszöveg és/vagy feltöltött fotó
+    throttle('inbox_add', 60, 3600);
+    $text = mb_substr(trim((string)($in['text'] ?? '')), 0, 50000);
+    $id = date('ymd-His') . '-' . substr(bin2hex(random_bytes(3)), 0, 5);
+    $files = [];
+    foreach (array_slice((array)($in['images'] ?? []), 0, 5) as $i => $img) {
+        if (!preg_match('#^data:image/[a-z+]+;base64,#', (string)$img)) continue;
+        $bin = base64_decode(substr($img, strpos($img, ',') + 1), true);
+        if ($bin === false || !($im = @imagecreatefromstring($bin))) continue;
+        $fn = $id . '-' . ($i + 1) . '.jpg'; imagejpeg($im, inbox_dir() . '/' . $fn, 88); imagedestroy($im); $files[] = $fn;
+    }
+    if ($text === '' && !$files) fail(422, 'Illessz be szöveget vagy tölts fel fotót.');
+    $item = ['id' => $id, 'source' => $files ? 'photo' : 'email', 'status' => 'new', 'receivedAt' => date('c'),
+        'from' => 'Admin – kézi feltöltés', 'fromEmail' => '', 'subject' => $files ? 'Fotós rendelés' : 'Beillesztett rendelés',
+        'date' => date('r'), 'text' => $text, 'files' => $files, 'parsed' => null, 'parseError' => ''];
+    if (empty($cfg['anthropic'])) $item['parseError'] = 'Az AI nincs bekapcsolva (hiányzik az API-kulcs).';
+    else inbox_parse($item);
+    inbox_save($item);
+    out(200, ['ok' => true, 'item' => $item]);
+
+case 'inbox_parse':
+    $it = inbox_load((string)($in['id'] ?? '')); if (!$it) fail(404, 'Nem található.');
+    if (empty($cfg['anthropic'])) fail(409, 'Az AI nincs bekapcsolva (hiányzik az API-kulcs).');
+    inbox_parse($it); inbox_save($it);
+    out(200, ['ok' => true, 'item' => $it]);
+
+case 'inbox_reject':
+    $it = inbox_load((string)($in['id'] ?? '')); if (!$it) fail(404, 'Nem található.');
+    $it['status'] = 'rejected'; inbox_save($it);
+    out(200, ['ok' => true]);
+
+case 'inbox_accept':
+    $it = inbox_load((string)($in['id'] ?? '')); if (!$it) fail(404, 'Nem található.');
+    if (($it['status'] ?? '') === 'accepted') fail(409, 'Ez a rendelés már rögzítve van: ' . ($it['orderNo'] ?? ''));
+    $o = (array)($in['order'] ?? []);
+    $P = ai_products(); $items = [];
+    foreach ((array)($o['items'] ?? []) as $x) {
+        $qty = (float)($x['qty'] ?? 0); if ($qty <= 0) continue;
+        $p = $P[(string)($x['id'] ?? '')] ?? null;
+        $var = trim((string)($x['variant'] ?? ''));
+        if ($p) $items[] = ['name' => $p['name'] . ($var !== '' ? ' – ' . $var : ''), 'product' => $p['name'], 'variant' => $var, 'category' => $p['cat'],
+            'qty' => $qty, 'unit' => (string)($x['unit'] ?? ''), 'note' => (string)($x['note'] ?? ''), 'cleaned' => !empty($p['cleaned'])];
+        elseif (trim((string)($x['text'] ?? '')) !== '') $items[] = ['name' => trim((string)$x['text']), 'category' => 'Egyéb', 'qty' => $qty,
+            'unit' => (string)($x['unit'] ?? ''), 'note' => (string)($x['note'] ?? ''), 'custom' => true];
+    }
+    $GLOBALS['NB_INTERNAL_ORDER'] = [
+        'company' => (string)($o['company'] ?? ''), 'email' => (string)($o['email'] ?? ''), 'deliveryDate' => (string)($o['deliveryDate'] ?? ''),
+        'arriveFrom' => (string)($o['arriveFrom'] ?? ''), 'payment' => (string)($o['payment'] ?? ''), 'source' => $it['source'] === 'photo' ? 'photo' : 'email', 'items' => $items,
+    ];
+    // A rendelés rögzítését és a leveleket a send-order.php végzi; a sikeres válasz előtt jelöljük meg a tételt.
+    register_shutdown_function(function () use ($it) {
+        $body = ob_get_contents();
+        $r = json_decode((string)$body, true);
+        if (!empty($r['orderNo'])) { $it['status'] = 'accepted'; $it['orderNo'] = $r['orderNo']; $it['acceptedAt'] = date('c'); inbox_save($it); }
+    });
+    ob_start();
+    require __DIR__ . '/send-order.php';
+    exit;
+
+/* ---------- Összesítő ---------- */
+case 'summary':
+    $date = (string)($in['date'] ?? '');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) fail(422, 'Hibás dátum.');
+    $alias = jfile('aliases.json'); $cancel = jfile('cancelled.json');
+    $orders = array_values(array_filter(read_orders(), fn($o) => ($o['deliveryDate'] ?? '') === $date && empty($cancel[$o['orderNo'] ?? ''])));
+    $companies = []; $products = [];
+    foreach ($orders as $o) {
+        $n = norm_company((string)$o['company']); $n = $alias[$n] ?? $n;
+        $label = $companies[$n]['name'] ?? trim((string)$o['company']);
+        $companies[$n] = $companies[$n] ?? ['key' => $n, 'name' => $label, 'orders' => [], 'lines' => []];
+        $companies[$n]['orders'][] = ['orderNo' => $o['orderNo'], 'arriveFrom' => $o['arriveFrom'] ?? '', 'payment' => $o['payment'] ?? '', 'source' => $o['source'] ?? 'web', 'at' => $o['at'] ?? '', 'email' => $o['email'] ?? '', 'original' => $o['company']];
+        foreach ((array)$o['items'] as $it) {
+            $prod = (string)($it['product'] ?? $it['name']); $var = (string)($it['variant'] ?? ''); $unit = (string)$it['unit'];
+            $k = mb_strtolower($prod . '|' . $var);
+            $products[$k] = $products[$k] ?? ['product' => $prod, 'variant' => $var, 'category' => $it['category'] ?? 'Egyéb', 'custom' => !empty($it['custom']), 'cleaned' => !empty($it['cleaned']), 'totals' => [], 'by' => []];
+            $products[$k]['totals'][$unit] = ($products[$k]['totals'][$unit] ?? 0) + (float)$it['qty'];
+            $products[$k]['by'][] = ['company' => $label, 'qty' => (float)$it['qty'], 'unit' => $unit, 'note' => $it['note'] ?? '', 'orderNo' => $o['orderNo']];
+            $companies[$n]['lines'][] = ['product' => $prod, 'variant' => $var, 'qty' => (float)$it['qty'], 'unit' => $unit, 'note' => $it['note'] ?? '', 'category' => $it['category'] ?? 'Egyéb', 'custom' => !empty($it['custom'])];
+        }
+    }
+    $products = array_values($products);
+    usort($products, fn($a, $b) => strcmp($a['category'], $b['category']) ?: strcmp($a['product'], $b['product']));
+    $companies = array_values($companies);
+    usort($companies, fn($a, $b) => strcmp(min(array_column($a['orders'], 'arriveFrom')), min(array_column($b['orders'], 'arriveFrom'))) ?: strcmp($a['name'], $b['name']));
+    // a következő napok, ahol van rendelés (gyors választáshoz)
+    $days = [];
+    foreach (read_orders() as $o) if (($o['deliveryDate'] ?? '') >= date('Y-m-d') && empty($cancel[$o['orderNo'] ?? ''])) $days[$o['deliveryDate']] = ($days[$o['deliveryDate']] ?? 0) + 1;
+    ksort($days);
+    out(200, ['ok' => true, 'date' => $date, 'orders' => count($orders), 'companies' => $companies, 'products' => $products, 'days' => $days, 'allCompanies' => array_values(array_unique(array_map(fn($o) => trim((string)$o['company']), read_orders())))]);
+
+case 'alias':   // {from:"aquaworld resort", to:"Aquaworld"}  – üres "to" törli az összevonást
+    $alias = jfile('aliases.json');
+    $from = norm_company((string)($in['from'] ?? '')); $to = norm_company((string)($in['to'] ?? ''));
+    if ($from === '') fail(422, 'Hiányzó név.');
+    if ($to === '' || $to === $from) unset($alias[$from]); else $alias[$from] = $alias[$to] ?? $to;
+    jsave('aliases.json', $alias);
+    out(200, ['ok' => true]);
+
+case 'order_cancel':  // kivétel az összesítőből / visszavétel
+    $no = preg_replace('/[^A-Z0-9-]/', '', (string)($in['orderNo'] ?? ''));
+    $cancel = jfile('cancelled.json');
+    if (!empty($in['undo'])) unset($cancel[$no]); else $cancel[$no] = date('c');
+    jsave('cancelled.json', $cancel);
+    out(200, ['ok' => true]);
 
 default:
     fail(400, 'Ismeretlen művelet.');

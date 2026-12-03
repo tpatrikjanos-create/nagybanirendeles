@@ -11,35 +11,43 @@
  */
 
 // ================= Beállítások =================
-const FROM_EMAIL   = 'rendeles@nagybanigastro.hu';
-const FROM_NAME    = 'Nagybani Gastro Zrt.';
-const NOTIFY_EMAIL = 'info@nagybanigastro.hu';  // értesítő a cégnek minden új rendelésről
+defined('FROM_EMAIL') || define('FROM_EMAIL', 'rendeles@nagybanigastro.hu');
+defined('FROM_NAME') || define('FROM_NAME', 'Nagybani Gastro Zrt.');
+defined('NOTIFY_EMAIL') || define('NOTIFY_EMAIL', 'info@nagybanigastro.hu');  // értesítő a cégnek minden új rendelésről
 const ALLOWED_ORIGINS = [
     'https://nagybanigastro.hu',
     'https://www.nagybanigastro.hu',
     'https://tpatrikjanos-create.github.io',   // GitHub Pages
 ];
-const TURNSTILE_SECRET = '';      // Cloudflare Turnstile titkos kulcs (ha az index.html-ben a site key ki van töltve)
-const TZ           = 'Europe/Budapest';
-const CUTOFF_HOUR  = 13;          // tisztított áru: 13:00-ig leadva másnapra, utána holnaputánra
-const MAX_ITEMS    = 200;
-const IP_LIMIT     = 5;           // ennyi rendelés ...
-const IP_WINDOW    = 600;         // ... ennyi másodperc alatt egy IP-címről
-const DATA_DIR     = __DIR__ . '/rendelesek';
+defined('TURNSTILE_SECRET') || define('TURNSTILE_SECRET', '');      // Cloudflare Turnstile titkos kulcs (ha az index.html-ben a site key ki van töltve)
+defined('TZ') || define('TZ', 'Europe/Budapest');
+defined('CUTOFF_HOUR') || define('CUTOFF_HOUR', 13);          // tisztított áru: 13:00-ig leadva másnapra, utána holnaputánra
+defined('MAX_ITEMS') || define('MAX_ITEMS', 200);
+defined('IP_LIMIT') || define('IP_LIMIT', 5);           // ennyi rendelés ...
+defined('IP_WINDOW') || define('IP_WINDOW', 600);         // ... ennyi másodperc alatt egy IP-címről
+defined('DATA_DIR') || define('DATA_DIR', __DIR__ . '/rendelesek');
 // ==============================================
 
 date_default_timezone_set(TZ);
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 
-function out(int $code, array $body): void {
-    http_response_code($code);
-    echo json_encode($body, JSON_UNESCAPED_UNICODE);
-    exit;
+// Belső hívás: az admin.php az elfogadott e-mailes / fotós rendelést ezen a szkripten keresztül rögzíti.
+$INTERNAL = isset($GLOBALS['NB_INTERNAL_ORDER']) && is_array($GLOBALS['NB_INTERNAL_ORDER']);
+
+if (!function_exists('out')) {
+    function out(int $code, array $body): void {
+        http_response_code($code);
+        echo json_encode($body, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 }
-function fail(int $code, string $msg, string $field = ''): void {
-    out($code, ['ok' => false, 'error' => $msg] + ($field ? ['field' => $field] : []));
+if (!function_exists('fail')) {
+    function fail(int $code, string $msg, string $field = ''): void {
+        out($code, ['ok' => false, 'error' => $msg] + ($field ? ['field' => $field] : []));
+    }
 }
+if (!$INTERNAL):
 
 // ---- CORS ----
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
@@ -55,11 +63,15 @@ $method = $_SERVER['REQUEST_METHOD'] ?? '';
 if ($method === 'OPTIONS') { http_response_code(204); exit; }
 if ($method !== 'POST') fail(405, 'Csak POST engedélyezett.');
 
+endif;
+
 // ---- Adatmappa (védett) ----
 if (!is_dir(DATA_DIR)) @mkdir(DATA_DIR, 0750, true);
 if (!is_file(DATA_DIR . '/.htaccess')) @file_put_contents(DATA_DIR . '/.htaccess', "Require all denied\nDeny from all\n");
 
 // ---- Bemenet ----
+$ip = $_SERVER['REMOTE_ADDR'] ?? 'x';
+if ($INTERNAL) { $data = $GLOBALS['NB_INTERNAL_ORDER']; goto fields; }
 $raw = file_get_contents('php://input');
 if ($raw === false || strlen($raw) > 100000) fail(413, 'Túl nagy kérés.');
 $data = json_decode($raw, true);
@@ -95,6 +107,7 @@ if (TURNSTILE_SECRET !== '') {
 }
 
 // ---- Mezők ----
+fields:
 $company = trim((string)($data['company'] ?? ''));
 $email   = trim((string)($data['email'] ?? ''));
 $date    = (string)($data['deliveryDate'] ?? '');
@@ -102,7 +115,7 @@ $time    = (string)($data['arriveFrom'] ?? '');
 $items   = $data['items'] ?? [];
 
 if ($company === '' || mb_strlen($company) > 150 || preg_match('/[\r\n]/', $company)) fail(422, 'Adja meg a cég nevét.', 'company');
-if (!filter_var($email, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $email))   fail(422, 'Hibás e-mail cím.', 'email');
+if (!($INTERNAL && $email === '') && (!filter_var($email, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $email))) fail(422, 'Hibás e-mail cím.', 'email');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date))               fail(422, 'Hibás dátum.', 'date');
 if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time))                              fail(422, 'Hibás időpont.', 'time');
 if (!is_array($items) || !$items || count($items) > MAX_ITEMS)                      fail(422, 'Hibás tétellista.', 'cart');
@@ -134,8 +147,8 @@ $hour  = (int)(new DateTimeImmutable('now'))->format('G');
 $min   = $hasCleaned ? $today->modify($hour < CUTOFF_HOUR ? '+1 day' : '+2 days') : $today;
 while ($min->format('w') === '0') $min = $min->modify('+1 day');
 $req = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
-if ($req->format('w') === '0') fail(422, 'Vasárnap nem szállítunk. Válasszon másik napot.', 'date');
-if ($req < $min) {
+if ($req->format('w') === '0' && !$INTERNAL) fail(422, 'Vasárnap nem szállítunk. Válasszon másik napot.', 'date');
+if ($req < $min && !$INTERNAL) {
     $msg = $hasCleaned
         ? 'A tisztított áru 13:00 után legkorábban holnaputánra kérhető. Válasszon későbbi napot.'
         : 'Ez a nap már nem választható.';
@@ -359,9 +372,9 @@ function send_mail(string $to, string $subject, string $text, string $html, stri
 }
 
 $imgs = ['logo@nagybani' => $LOGO, 'truck@nagybani' => $TRUCK];
-$sent = send_mail($email, "Megrendelését rögzítettük ($orderNo) – Nagybani Gastro", $text, $html, FROM_EMAIL, $imgs);
+$sent = $email === '' ? true : send_mail($email, "Megrendelését rögzítettük ($orderNo) – Nagybani Gastro", $text, $html, FROM_EMAIL, $imgs);
 if (NOTIFY_EMAIL !== '') {
-    send_mail(NOTIFY_EMAIL, "Új rendelés · $company · $dateShort $time · $orderNo", $textInternal, $htmlInternal, $email, ['logo@nagybani' => $LOGO]);
+    send_mail(NOTIFY_EMAIL, "Új rendelés · $company · $dateShort $time · $orderNo", $textInternal, $htmlInternal, $email ?: FROM_EMAIL, ['logo@nagybani' => $LOGO]);
 }
 if (!$sent) {
     error_log("send-order.php: mail() sikertelen ($orderNo, $email)");

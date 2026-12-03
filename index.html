@@ -513,6 +513,48 @@ body.lock .fab,body.s3 .fab{opacity:0;pointer-events:none}
 .chip{padding:0 16px}
 .group-head h2{padding-left:2px}
 
+
+/* ===== AI csevegő ===== */
+#chatSheet{display:flex;flex-direction:column;height:92vh;max-height:92vh;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+@media (min-width:700px){#chatSheet{height:min(760px,90vh);width:560px}}
+#chatSheet .p-head{flex:none}
+.ai-sub{display:flex;gap:6px;margin-left:auto}
+.ai-sub button{height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:13px;color:var(--ink-2)}
+.ai-msgs{flex:1;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:12px 2px;overscroll-behavior:contain}
+.bub{max-width:86%;padding:10px 14px;border-radius:18px;font-size:15px;line-height:1.45;white-space:normal}
+.bub.bot{align-self:flex-start;background:#f1f4ee;border-bottom-left-radius:6px}
+.bub.me{align-self:flex-end;background:var(--ink);color:#fff;border-bottom-right-radius:6px}
+.bub img{display:block;max-width:220px;max-height:220px;border-radius:12px;margin:-2px -4px 4px}
+.bub.typing{display:flex;gap:4px;padding:14px}
+.bub.typing i{width:7px;height:7px;border-radius:50%;background:#9aa592;animation:dot 1s infinite}
+.bub.typing i:nth-child(2){animation-delay:.15s}.bub.typing i:nth-child(3){animation-delay:.3s}
+@keyframes dot{50%{opacity:.3;transform:translateY(-3px)}}
+.ai-found{flex:none;border:1px solid var(--line);border-radius:18px;background:#fff;margin-bottom:10px;max-height:28vh;overflow:auto}
+@media (max-width:520px){#chatSheet .p-head small{display:none}#chatSheet .p-head h3{font-size:20px}}
+.ai-found summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;padding:11px 14px;font-weight:800;font-size:14.5px}
+.ai-found summary::-webkit-details-marker{display:none}
+.ai-found summary em{font-style:normal;color:var(--green-d)}
+#ai-list{list-style:none;margin:0;padding:0 10px 8px}
+#ai-list li{display:flex;align-items:center;gap:6px;padding:7px 2px;border-top:1px solid var(--line)}
+#ai-list .nm{flex:1;min-width:0;font-weight:700;font-size:14px}
+#ai-list .nm small{display:block;font-weight:500;font-size:12px;color:var(--ink-2)}
+#ai-list li.unk .nm{color:#9a5a1c}
+#ai-list input{width:64px;height:38px;border-radius:10px;border:1px solid var(--line);text-align:center;font-weight:800;font-size:15px}
+#ai-list select{height:38px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:13.5px;max-width:100px}
+#ai-list select.need{border-color:var(--tomato);color:var(--tomato)}
+#ai-list .u{font-size:13px;font-weight:700;color:var(--ink-2);min-width:30px}
+#ai-list .rm{width:32px;height:32px;border-radius:50%;border:0;background:transparent;font-size:19px;color:var(--ink-2)}
+#ai-add{width:100%;margin-bottom:10px;background:var(--green)}
+#ai-add.pulse{animation:aipulse 1.4s ease-in-out infinite}
+@keyframes aipulse{50%{box-shadow:0 0 0 8px rgba(47,138,60,.18)}}
+.ai-in{flex:none;display:flex;align-items:flex-end;gap:8px}
+.ai-in textarea{flex:1;min-width:0;min-height:48px;max-height:120px;resize:none;padding:13px 16px;border-radius:22px;border:1px solid var(--line);font:inherit;font-size:15.5px;outline:none;background:#fff}
+.ai-in textarea:focus{border-color:var(--green)}
+.ai-in .ib2{flex:none;width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:#fff;display:grid;place-items:center;color:var(--green-d)}
+.ai-in .ib2 svg{width:22px;height:22px}
+#ai-send{background:var(--green);border-color:var(--green);color:#fff}
+#ai-mic.on{background:var(--tomato);border-color:var(--tomato);color:#fff;animation:aipulse 1.2s infinite}
+
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 
 @media (max-width:699px){
@@ -723,6 +765,24 @@ body.lock .fab,body.s3 .fab{opacity:0;pointer-events:none}
   <p class="ai-foot">E-mailben is rendelhet: <a href="mailto:rendeles@nagybanigastro.hu?subject=Rendel%C3%A9s">rendeles@nagybanigastro.hu</a></p>
 </div>
 
+<!-- AI csevegő -->
+<div class="sheet" id="chatSheet" role="dialog" aria-modal="true" aria-labelledby="ai-title">
+  <div class="grab"></div>
+  <div class="p-head"><div><h3 id="ai-title">Rendelés AI-val</h3><small>A végén átnézheti, csak utána kerül a kosárba.</small></div>
+    <div class="ai-sub"><button type="button" id="ai-reset">Újrakezdés</button></div>
+    <button class="x" type="button" data-close aria-label="Bezárás">×</button></div>
+  <div class="ai-msgs" id="ai-msgs" aria-live="polite"></div>
+  <details class="ai-found" id="ai-found" open hidden><summary>Felismert tételek <em id="ai-found-n"></em></summary><ul id="ai-list"></ul></details>
+  <button class="btn" type="button" id="ai-add" disabled>Kosárba teszem</button>
+  <form class="ai-in" id="ai-form">
+    <button class="ib2" type="button" id="ai-photo" aria-label="Fotó a rendelésről"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l1.6-2.5h6.8L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.4"/></svg></button>
+    <textarea id="ai-text" rows="1" placeholder="pl. 10 kg répa, 2 zsák hagyma…" aria-label="Üzenet"></textarea>
+    <button class="ib2" type="button" id="ai-mic" aria-label="Diktálás"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+    <button class="ib2" type="submit" id="ai-send" aria-label="Küldés"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.3 10l12.5 2-12.5 2z"/></svg></button>
+    <input type="file" id="ai-file" accept="image/*" hidden>
+  </form>
+</div>
+
 <!-- Szállítólevél panel -->
 <div class="sheet" id="cartSheet" role="dialog" aria-modal="true" aria-label="Szállítólevél">
   <div class="grab"></div>
@@ -866,7 +926,7 @@ const ALL_UNITS = () => CATALOG.units || ["kg","db","zsák","doboz","csomag","cs
 /* =========================================================
    5. ÁLLAPOT, SEGÉDEK
    ========================================================= */
-const state = { step:1, q:"", cart:{}, last:null, pay:"", date:"", hour:"", minute:"", timeTouched:false, tsToken:"" };
+const state = { step:1, q:"", cart:{}, last:null, pay:"", source:"", date:"", hour:"", minute:"", timeTouched:false, tsToken:"" };
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1394,7 +1454,7 @@ async function submit(){
   sending = true;
   const go = $("#bar-go"); go.disabled = true; go.textContent = "Küldés…";
   const order = {
-    company:v.company, email:v.email, deliveryDate:state.date, arriveFrom:`${state.hour}:${state.minute}`, payment:state.pay, source:"web",
+    company:v.company, email:v.email, deliveryDate:state.date, arriveFrom:`${state.hour}:${state.minute}`, payment:state.pay, source:state.source || "web",
     items: lineKeys().map(k => { const l = state.cart[k], p = lineProduct(l);
       return { name:lineName(l), product:p ? p.name : l.name, variant:l.variant || "", category:p ? p.cat : "Egyéb",
                qty:l.qty, unit:l.unit, note:l.note || "", cleaned:lineCleaned(l), custom:!!l.custom }; }),
@@ -1439,7 +1499,7 @@ function done(o, mailed){
     ? "Köszönjük! A visszaigazolást elküldtük e‑mailben."
     : "Köszönjük! A rendelést megkaptuk, de a visszaigazoló e-mail most nem ment ki. A rendelés ettől érvényes.";
   const rainKeys = o.items.slice(0,8).map(it => catStyle(it.category)[0]);
-  state.cart = {}; state.date = ""; saveCart();
+  state.cart = {}; state.source = ""; state.date = ""; saveCart();
   renderAll();
   showStep(3);
   const park = $("#park");
@@ -1600,7 +1660,7 @@ function newsAct(a){
   else if(a === "cleaned"){ const c = PRODUCTS.find(p => p.cleaned); if(c) scrollToCat(c.cat); }
   else if(a === "custom") openCustom();
   else if(a === "email") location.href = `mailto:${ORDER_EMAIL}?subject=${encodeURIComponent("Rendelés")}`;
-  else if(!AI_LIVE[a]) toast(`Hamarosan elérhető. Addig írjon a ${ORDER_EMAIL} címre, vagy hívjon minket.`);
+  else if(["voice","photo","chat"].includes(a)) openAI(a);
 }
 const WAYS_IC = {
   voice:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
@@ -1631,6 +1691,187 @@ $("#stage").addEventListener("pointerup", e => {
 });
 $("#stage").addEventListener("pointercancel", () => { sx = null; pauseNews(false); });
 document.addEventListener("visibilitychange", () => { if(document.hidden) clearTimeout(newsT); else if(!newsPaused) showNews(newsI); });
+
+
+/* =========================================================
+   14/e AI RENDELÉSFELVÉTEL: csevegés, hang, fotó
+   A kiolvasott tételeket a vevő átnézi, és ő teszi a kosárba.
+   ========================================================= */
+const AI_ENDPOINT = MAIL_ENDPOINT.replace(/send-order\.php$/, "ai.php");
+const ai = { mode:"chat", msgs:[], items:[], unknown:[], busy:false, listening:false, rec:null, speak:false, confirmed:false };
+async function aiPost(body){
+  try{
+    const r = await fetch(AI_ENDPOINT, { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    return r.ok ? d : { ok:false, error:d.error || "Az AI most nem érhető el." };
+  }catch(e){ return { ok:false, error:"Nincs kapcsolat. Ellenőrizze az internetet." }; }
+}
+/* Bekapcsolva van-e a szerveren (GitHub Pages-en nincs PHP, ott "hamarosan" marad) */
+aiPost({ action:"status" }).then(d => {
+  if(!d.ok || !d.enabled) return;
+  AI_LIVE.voice = AI_LIVE.photo = AI_LIVE.chat = true;
+  initNews(); renderAI();
+});
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function openAI(mode){
+  if(!AI_LIVE[mode]){ toast(`Hamarosan elérhető. Addig írjon a ${ORDER_EMAIL} címre, vagy hívjon minket.`); return; }
+  closeSheet();
+  ai.mode = mode;
+  if(!ai.msgs.length){
+    ai.msgs.push({ role:"assistant", text: mode === "photo"
+      ? "Fotózza le a kézzel írt listát vagy a kitöltött táblázatot, vagy válasszon képet a galériából. Kiolvasom, és itt átnézheti, mielőtt a kosárba kerül."
+      : "Jó napot! Mondja vagy írja, mire van szüksége, például: 10 kiló sárgarépa, 2 zsák vöröshagyma, 20 kiló kockázott tisztított krumpli. A végén visszamondom, és megerősítést kérek." });
+  }
+  renderChat(); showSheet($("#chatSheet"));
+  $("#ai-title").textContent = mode === "photo" ? "Rendelés fotóról" : mode === "voice" ? "Rendelés szóban" : "Rendelés csevegéssel";
+  if(mode === "photo") setTimeout(() => $("#ai-file").click(), 250);
+  if(mode === "voice"){ ai.speak = true; startListening(); } else { ai.speak = false; setTimeout(() => $("#ai-text").focus(), 300); }
+}
+
+function renderChat(){
+  $("#ai-msgs").innerHTML = ai.msgs.map(m => `<div class="bub ${m.role === "user" ? "me" : "bot"}">${m.img ? `<img src="${m.img}" alt="Feltöltött fotó">` : ""}${m.text ? esc(m.text).replace(/\n/g, "<br>") : ""}</div>`).join("")
+    + (ai.busy ? `<div class="bub bot typing"><i></i><i></i><i></i></div>` : "");
+  const box = $("#ai-msgs"); box.scrollTop = box.scrollHeight;
+  box.querySelectorAll("img").forEach(i => i.onload = () => { box.scrollTop = box.scrollHeight; });
+  renderAIItems();
+  $("#ai-mic").classList.toggle("on", ai.listening);
+  $("#ai-mic").hidden = !SR;
+  $("#ai-send").disabled = ai.busy;
+}
+function renderAIItems(){
+  const n = ai.items.length + ai.unknown.length;
+  $("#ai-found").hidden = !n;
+  $("#ai-found-n").textContent = n ? `${n} tétel` : "";
+  $("#ai-list").innerHTML = ai.items.map((it, i) => {
+    const p = byId[it.id]; if(!p) return "";
+    const varSel = p.variants ? `<select data-ai-var="${i}" class="${it.variant ? "" : "need"}" aria-label="${esc(p.variants.label)}"><option value="">${esc(p.variants.label)}?</option>${p.variants.options.map(o => `<option ${o === it.variant ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>` : "";
+    const unitSel = `<select data-ai-unit="${i}" aria-label="Egység">${p.units.map(u => `<option ${u === it.unit ? "selected" : ""}>${esc(u)}</option>`).join("")}</select>`;
+    return `<li><span class="nm">${esc(p.name)}${it.note ? `<small>${esc(it.note)}</small>` : ""}</span>${varSel}<input type="number" inputmode="decimal" min="0" step="0.5" value="${it.qty}" data-ai-qty="${i}" aria-label="Mennyiség">${unitSel}<button type="button" class="rm" data-ai-rm="${i}" aria-label="Törlés">×</button></li>`;
+  }).join("") + ai.unknown.map((u, i) => `<li class="unk"><span class="nm">${esc(u.text)}<small>Nincs a listában – egyedi kérésként kerül a kosárba, egyeztetjük</small></span><input type="number" inputmode="decimal" min="0" step="0.5" value="${u.qty || 1}" data-ai-uqty="${i}" aria-label="Mennyiség"><span class="u">${esc(u.unit || "kg")}</span><button type="button" class="rm" data-ai-urm="${i}" aria-label="Törlés">×</button></li>`).join("");
+  const missing = ai.items.filter(it => byId[it.id]?.variants && !it.variant).length;
+  $("#ai-add").disabled = !n || ai.busy;
+  $("#ai-add").textContent = missing ? `Válassza ki a vágást (${missing})` : `Kosárba teszem (${n} tétel)`;
+  $("#ai-add").classList.toggle("pulse", ai.confirmed && !missing);
+}
+$("#ai-list").addEventListener("change", e => {
+  const t = e.target;
+  if(t.dataset.aiVar !== undefined) ai.items[+t.dataset.aiVar].variant = t.value;
+  if(t.dataset.aiUnit !== undefined) ai.items[+t.dataset.aiUnit].unit = t.value;
+  if(t.dataset.aiQty !== undefined) ai.items[+t.dataset.aiQty].qty = num(t.value);
+  if(t.dataset.aiUqty !== undefined) ai.unknown[+t.dataset.aiUqty].qty = num(t.value);
+  renderAIItems();
+});
+$("#ai-list").addEventListener("click", e => {
+  const a = e.target.closest("[data-ai-rm]"), b = e.target.closest("[data-ai-urm]");
+  if(a){ ai.items.splice(+a.dataset.aiRm, 1); renderAIItems(); }
+  if(b){ ai.unknown.splice(+b.dataset.aiUrm, 1); renderAIItems(); }
+});
+
+async function aiSend(text){
+  text = (text || "").trim(); if(!text || ai.busy) return;
+  stopListening();
+  ai.msgs.push({ role:"user", text }); ai.busy = true; renderChat();
+  const d = await aiPost({ action:"chat", messages: ai.msgs.filter(m => m.text).map(m => ({ role:m.role, text:m.text })) });
+  ai.busy = false;
+  if(!d.ok){ ai.msgs.push({ role:"assistant", text:d.error }); renderChat(); return; }
+  applyAI(d);
+  ai.msgs.push({ role:"assistant", text:d.reply || "Rendben." });
+  renderChat();
+  if(ai.speak) say(d.reply, () => { if(ai.mode === "voice" && openSheet === $("#chatSheet") && !ai.confirmed) startListening(); });
+}
+function applyAI(d){
+  ai.items = (d.items || []).filter(it => byId[it.id]).map(it => ({ id:it.id, variant:it.variant || "", qty:it.qty, unit:it.unit, note:it.note || "" }));
+  ai.unknown = (d.unknown || []).map(u => ({ text:u.text, qty:u.qty || 1, unit:u.unit || "kg", note:u.note || "" }));
+  ai.confirmed = !!d.confirmed;
+  if(d.company && !$("#company").value) $("#company").value = d.company;
+  if(d.email && !$("#email").value) $("#email").value = d.email;
+}
+$("#ai-form").addEventListener("submit", e => { e.preventDefault(); const t = $("#ai-text").value; $("#ai-text").value = ""; aiSend(t); });
+$("#ai-text").addEventListener("keydown", e => { if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); $("#ai-form").requestSubmit(); } });
+
+/* ---- Hang: böngésző beszédfelismerés (hu-HU) és felolvasás ---- */
+function startListening(){
+  if(!SR || ai.listening || ai.busy) return;
+  const r = new SR(); ai.rec = r;
+  r.lang = "hu-HU"; r.interimResults = true; r.continuous = false;
+  let finalText = "";
+  r.onresult = e => {
+    let interim = "";
+    for(const res of e.results){ if(res.isFinal) finalText = res[0].transcript; else interim += res[0].transcript; }
+    $("#ai-text").value = finalText || interim;
+  };
+  r.onend = () => { ai.listening = false; renderChat(); if(finalText.trim()){ $("#ai-text").value = ""; aiSend(finalText); } };
+  r.onerror = e => { ai.listening = false; renderChat(); if(e.error === "not-allowed") toast("Engedélyezze a mikrofont a böngészőben, vagy írjon a mezőbe.", true); };
+  try{ speechSynthesis?.cancel(); r.start(); ai.listening = true; renderChat(); }catch(e){}
+}
+function stopListening(){ try{ ai.rec?.stop(); }catch(e){} ai.listening = false; }
+$("#ai-mic").addEventListener("click", () => { if(ai.listening) stopListening(); else { ai.speak = true; startListening(); } renderChat(); });
+let huVoice = null;
+function say(text, done){
+  if(!("speechSynthesis" in window) || !text){ done?.(); return; }
+  huVoice = huVoice || speechSynthesis.getVoices().find(v => /^hu/i.test(v.lang)) || null;
+  const u = new SpeechSynthesisUtterance(text); u.lang = "hu-HU"; if(huVoice) u.voice = huVoice; u.rate = 1.05;
+  u.onend = () => done?.(); u.onerror = () => done?.();
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
+/* ---- Fotó: kicsinyítés a böngészőben, kiolvasás a szerveren ---- */
+$("#ai-photo").addEventListener("click", () => $("#ai-file").click());
+$("#ai-file").addEventListener("change", async e => {
+  const f = e.target.files?.[0]; e.target.value = ""; if(!f) return;
+  const url = await shrink(f, 1600).catch(() => null);
+  if(!url){ toast("A képet nem sikerült beolvasni.", true); return; }
+  ai.msgs.push({ role:"user", img:url, text:"" }); ai.busy = true; renderChat();
+  const d = await aiPost({ action:"photo", image:url });
+  ai.busy = false;
+  if(!d.ok){ ai.msgs.push({ role:"assistant", text:d.error }); renderChat(); return; }
+  applyAI(d);
+  const list = ai.items.map(it => `${fmtQty(it.qty)} ${it.unit} ${byId[it.id].name}${it.variant ? " (" + it.variant + ")" : ""}`).concat(ai.unknown.map(u => `${u.text} (nincs a listában)`)).join(", ");
+  ai.msgs.push({ role:"assistant", text: (list ? `Ezt olvastam ki: ${list}.` : "Nem találtam rendelést a képen.") + (d.reply ? "\n" + d.reply : "") + (list ? "\nLent átnézheti és javíthatja, vagy írja meg, mit módosítsak." : "") });
+  renderChat();
+});
+function shrink(file, max){
+  return new Promise((res, rej) => {
+    const img = new Image(); const u = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      res(c.toDataURL("image/jpeg", .85));
+    };
+    img.onerror = rej; img.src = u;
+  });
+}
+
+/* ---- Kosárba ---- */
+$("#ai-add").addEventListener("click", () => {
+  let n = 0;
+  for(const it of ai.items){
+    const p = byId[it.id]; if(!p || !p.orderable || !(it.qty > 0)) continue;
+    if(p.variants && !p.variants.options.includes(it.variant)) continue;
+    const key = lineKey(p.id, it.variant || "");
+    state.cart[key] = { pid:p.id, variant:it.variant || "", qty:Math.min(9999, it.qty), unit:p.units.includes(it.unit) ? it.unit : p.units[0], note:(it.note || "").slice(0, 120) };
+    state.last = key; n++;
+  }
+  for(const u of ai.unknown){
+    if(!(u.qty > 0)) continue;
+    state.cart["x" + Date.now().toString(36) + n] = { custom:true, name:u.text.slice(0, 80), qty:u.qty, unit:u.unit || "kg", note:(u.note || "").slice(0, 120) };
+    n++;
+  }
+  if(!n) return;
+  state.source = ai.mode;
+  saveCart(); stopListening(); try{ speechSynthesis.cancel(); }catch(e){}
+  ai.msgs = []; ai.items = []; ai.unknown = []; ai.confirmed = false;
+  closeSheet(); renderAll();
+  toast(`${n} tétel a kosárban. Nézze át, majd koppintson a Tovább gombra.`);
+  showSheet($("#cartSheet"));
+});
+$("#ai-reset").addEventListener("click", () => {
+  stopListening(); try{ speechSynthesis.cancel(); }catch(e){}
+  ai.msgs = []; ai.items = []; ai.unknown = []; ai.confirmed = false; openAI(ai.mode);
+});
+$("#chatSheet").addEventListener("transitionend", () => { if(openSheet !== $("#chatSheet")){ stopListening(); try{ speechSynthesis.cancel(); }catch(e){} } });
 
 /* =========================================================
    15. ESEMÉNYEK
@@ -1702,7 +1943,7 @@ if(innerWidth < 620) $("#q").placeholder = "Keresés";
 /* Elmentett kosár betöltése (a régi formátumot is átalakítja) */
 function loadCart(){
   const raw = store.get("nb_cart", {}) || {};
-  state.cart = {};
+  state.cart = {}; state.source = "";
   for(const [k, v] of Object.entries(raw)){
     if(!v || typeof v !== "object") continue;
     if(!v.pid && !v.custom) state.cart[k] = { pid:k, variant:"", qty:v.qty, unit:v.unit, note:"" };
