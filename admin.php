@@ -251,6 +251,12 @@ case 'pexels_pick':
 case 'ai_status':
     out(200, ['ok' => true, 'hasKey' => !empty($cfg['anthropic']), 'model' => AI_MODEL, 'catalog' => is_file(CATALOG)]);
 
+case 'ai_test':   // diagnosztika: egy rövid próbahívás, a nyers válasszal
+    $t0 = microtime(true);
+    $r = ai_call('Válaszolj röviden magyarul.', [['role' => 'user', 'content' => 'Próba: 2 kg sárgarépát kérek.']], 300);
+    out(200, ['ok' => true, 'result' => $r, 'debug' => $GLOBALS['AI_DEBUG'] ?? null, 'ms' => (int)((microtime(true) - $t0) * 1000),
+        'php' => PHP_VERSION, 'curl' => function_exists('curl_init'), 'catalog' => is_file(CATALOG)]);
+
 case 'ai_key':
     $k = trim((string)($in['key'] ?? ''));
     if ($k !== '' && !preg_match('/^sk-ant-[A-Za-z0-9_\-]{20,200}$/', $k)) fail(422, 'Ez nem úgy néz ki, mint egy Claude API-kulcs (sk-ant-… kezdetű).');

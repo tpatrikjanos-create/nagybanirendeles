@@ -116,18 +116,22 @@ function ai_call(string $system, array $messages, int $maxTokens = 2000): array 
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 90]);
-        $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+        $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); $cerr = curl_error($ch); curl_close($ch);
     } else {
         $ctx = stream_context_create(['http' => ['method' => 'POST', 'header' => implode("\r\n", $headers), 'content' => $body, 'timeout' => 90, 'ignore_errors' => true]]);
-        $res = @file_get_contents($url, false, $ctx); $code = 0;
+        $res = @file_get_contents($url, false, $ctx); $code = 0; $cerr = $res === false ? (error_get_last()['message'] ?? 'kapcsolódási hiba') : '';
         foreach ($http_response_header ?? [] as $hl) if (preg_match('#^HTTP/\S+\s+(\d+)#', $hl, $m)) $code = (int)$m[1];
     }
     $d = json_decode((string)$res, true);
+    $GLOBALS['AI_DEBUG'] = ['http' => $code, 'curl' => $cerr ?? '', 'via' => function_exists('curl_init') ? 'curl' : 'stream', 'model' => AI_MODEL,
+        'response' => mb_substr((string)$res, 0, 600)];
+    if ($code === 0) return ['ok' => false, 'error' => 'A tárhely nem tudott kapcsolódni az AI-hoz' . (($cerr ?? '') ? ' (' . $cerr . ')' : '') . '.'];
     if ($code === 401) return ['ok' => false, 'error' => 'Az API-kulcs érvénytelen.'];
+    if ($code === 400 && stripos((string)($d['error']['message'] ?? ''), 'credit') !== false) return ['ok' => false, 'error' => 'Elfogyott vagy nincs feltöltve az egyenleg az Anthropic-fiókon (Billing).'];
     if ($code === 429 || $code === 529) return ['ok' => false, 'error' => 'Az AI most túlterhelt, próbálja újra egy perc múlva.'];
     if ($code !== 200 || !is_array($d)) {
         error_log('ai_call: ' . $code . ' ' . substr((string)$res, 0, 300));
-        return ['ok' => false, 'error' => 'Az AI most nem érhető el.' . (($d['error']['message'] ?? '') ? ' (' . $d['error']['message'] . ')' : '')];
+        return ['ok' => false, 'error' => 'Az AI most nem érhető el (HTTP ' . $code . ').' . (($d['error']['message'] ?? '') ? ' (' . $d['error']['message'] . ')' : '')];
     }
     foreach ((array)($d['content'] ?? []) as $c) {
         if (($c['type'] ?? '') === 'tool_use') return ['ok' => true, 'data' => (array)$c['input']];

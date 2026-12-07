@@ -272,6 +272,8 @@ h2,.cat h3,.top h1{font-weight:800!important;letter-spacing:-.02em}
     <p class="hint" id="ai-st"></p>
     <label for="ai-key">Claude API-kulcs</label>
     <div style="display:flex;gap:8px"><input class="field" id="ai-key" autocomplete="off" placeholder="sk-ant-…"><button class="btn go" type="button" id="ai-save">Mentés</button></div>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" type="button" id="ai-test">AI kapcsolat tesztelése</button></div>
+    <pre id="ai-test-out" hidden style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:12px;font-size:12.5px;max-height:320px;overflow:auto"></pre>
     <p class="hint" style="margin-top:10px">A kulcsot a <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> oldalon tudod létrehozni (Billing alatt előbb egyenleget kell feltölteni). Csak a szerveren tároljuk, a weboldalban nem látszik. Üresen mentve kikapcsolja az AI-t.</p>
   </div>
   <div class="card" style="margin-top:14px">
@@ -872,6 +874,13 @@ async function loadAI(){
     : esc(d.error || "");
   $("#ai-pipe").textContent = "public_html" + location.pathname.replace(/[^/]*$/, "") + "email-in.php";
 }
+$("#ai-test").addEventListener("click", async () => {
+  const b = $("#ai-test"); b.disabled = true; b.textContent = "Tesztelés…";
+  const d = await api({ action:"ai_test", token });
+  b.disabled = false; b.textContent = "AI kapcsolat tesztelése";
+  const o = $("#ai-test-out"); o.hidden = false;
+  o.textContent = d.ok ? (d.result.ok ? "✓ Működik (" + d.ms + " ms)\n\n" : "✗ " + d.result.error + "\n\n") + JSON.stringify({ debug:d.debug, php:d.php, curl:d.curl, catalog:d.catalog }, null, 2) : (d.error || "Hiba");
+});
 $("#ai-save").addEventListener("click", async () => {
   const d = await api({ action:"ai_key", token, key:$("#ai-key").value.trim() });
   if(!d.ok){ toast(d.error || "Nem sikerült menteni.", true); return; }
