@@ -1,8 +1,14 @@
 <?php
 /**
- * Nagybani Gastro – fejlesztői mód szerveroldala
+ * Nagybani Gastro – rendeléskezelő (kezelo.html) és fejlesztői mód (fejleszto.html) szerveroldala
+ *
+ * Két szerepkör:  "ops" = rendeléskezelő (Beérkezett, Összesítő, Szedés) – a rendeléskezelő VAGY a fejlesztői jelszóval
+ *                 "dev" = fejlesztői mód (termékek, képek, AI, beállítások) – csak a fejlesztői jelszóval
  *
  * Műveletek (POST):
+ *   pick_*         – digitális szedés (rendelésenként, tételenként: kiszedve / hiány / pótolva / ellenőrizve / mért kg)
+ *   picklist_pdf / picklist_send – szedéslista PDF letöltése / újraküldése
+ *   staff_password – a rendeléskezelő jelszavának beállítása (fejlesztői módból)
  *   status         – van-e már jelszó beállítva
  *   setup          – első belépéskor a jelszó beállítása (csak ha még nincs)
  *   login          – belépés jelszóval, visszaad egy 12 órás belépési kulcsot
@@ -29,6 +35,7 @@ const TOKEN_TTL   = 12 * 3600;
 const MAX_UPLOAD  = 8 * 1024 * 1024;   // 8 MB
 const IMG_MAX_PX  = 900;
 
+date_default_timezone_set('Europe/Budapest');
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
@@ -53,14 +60,19 @@ $cfgFile = DATA_DIR . '/admin.json';
 $cfg = is_file($cfgFile) ? (json_decode((string)file_get_contents($cfgFile), true) ?: []) : [];
 function save_cfg(array $c): void { global $cfgFile; file_put_contents($cfgFile, json_encode($c), LOCK_EX); @chmod($cfgFile, 0600); }
 
-function make_token(array $cfg): string {
+function make_token(array $cfg, string $role = 'dev'): string {
     $exp = time() + TOKEN_TTL;
-    return $exp . '.' . hash_hmac('sha256', (string)$exp, $cfg['secret']);
+    return $exp . '.' . $role . '.' . hash_hmac('sha256', $exp . '.' . $role, $cfg['secret']);
 }
-function check_token(array $cfg, string $t): bool {
-    if (empty($cfg['secret']) || strpos($t, '.') === false) return false;
-    [$exp, $sig] = explode('.', $t, 2);
-    return ctype_digit($exp) && (int)$exp > time() && hash_equals(hash_hmac('sha256', $exp, $cfg['secret']), $sig);
+/** Visszaadja a szerepkört ("dev" / "ops"), vagy üres szöveget, ha érvénytelen. */
+function check_token(array $cfg, string $t): string {
+    if (empty($cfg['secret'])) return '';
+    $p = explode('.', $t);
+    if (count($p) === 2) { [$exp, $sig] = $p; $role = 'dev'; $msg = $exp; }          // régi formátum
+    elseif (count($p) === 3) { [$exp, $role, $sig] = $p; $msg = $exp . '.' . $role; }
+    else return '';
+    if (!ctype_digit($exp) || (int)$exp <= time() || !in_array($role, ['dev', 'ops'], true)) return '';
+    return hash_equals(hash_hmac('sha256', $msg, $cfg['secret']), $sig) ? $role : '';
 }
 function throttle(string $bucket, int $max, int $window): void {
     $f = DATA_DIR . '/admin-throttle.json';
@@ -131,6 +143,31 @@ function read_orders(): array {
 function jfile(string $name): array { $f = DATA_DIR . '/' . $name; return is_file($f) ? (json_decode((string)file_get_contents($f), true) ?: []) : []; }
 function jsave(string $name, array $d): void { file_put_contents(DATA_DIR . '/' . $name, json_encode($d, JSON_UNESCAPED_UNICODE), LOCK_EX); }
 function norm_company(string $c): string { return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $c))); }
+function find_order(string $no): ?array { foreach (read_orders() as $o) if (($o['orderNo'] ?? '') === $no) return $o; return null; }
+/** A szedéslista sorrendje (kategória, termék) – a papír és a telefon ugyanígy mutatja; az eredeti index megmarad */
+function pick_sorted(array $o): array {
+    $c = is_file(CATALOG) ? (json_decode((string)file_get_contents(CATALOG), true) ?: []) : [];
+    $cats = []; $prods = [];
+    foreach ((array)($c['products'] ?? []) as $i => $p) { $cats[$p['cat']] = $cats[$p['cat']] ?? count($cats); $prods[mb_strtolower($p['name'])] = $i; }
+    $items = []; foreach ((array)$o['items'] as $i => $it) $items[] = $it + ['i' => $i];
+    usort($items, fn($a, $b) => (($cats[$a['category'] ?? ''] ?? 999) <=> ($cats[$b['category'] ?? ''] ?? 999))
+        ?: (($prods[mb_strtolower($a['product'] ?? $a['name'])] ?? 9999) <=> ($prods[mb_strtolower($b['product'] ?? $b['name'])] ?? 9999)));
+    $o['items'] = $items; return $o;
+}
+/** Szedés állapota: kész / hiány / rakodható */
+function pick_stat(array $o, array $st): array {
+    $n = count((array)$o['items']); $done = 0; $missing = 0; $checked = 0;
+    for ($i = 0; $i < $n; $i++) {
+        $l = $st['lines'][$i] ?? [];
+        $miss = !empty($l['m']) && empty($l['r']);
+        if ($miss) $missing++;
+        elseif (!empty($l['p']) || !empty($l['r'])) $done++;
+        if (!empty($l['c'])) $checked++;
+    }
+    $loadable = $n > 0 && $done === $n && $checked === $n && $missing === 0;
+    return ['done' => $done, 'missing' => $missing, 'checked' => $checked, 'total' => $n, 'loadable' => $loadable,
+            'crates' => $st['crates'] ?? '', 'boxes' => $st['boxes'] ?? ''];
+}
 
 // Képfeltöltésnél multipart, minden másnál JSON
 $isUpload = isset($_POST['action']) && $_POST['action'] === 'upload';
@@ -139,7 +176,7 @@ $action = (string)($in['action'] ?? '');
 
 switch ($action) {
 case 'status':
-    out(200, ['ok' => true, 'hasPassword' => !empty($cfg['hash'])]);
+    out(200, ['ok' => true, 'hasPassword' => !empty($cfg['hash']), 'hasStaff' => !empty($cfg['staffHash'])]);
 
 case 'setup':
     if (!empty($cfg['hash'])) fail(409, 'A jelszó már be van állítva. Lépj be.');
@@ -151,13 +188,26 @@ case 'setup':
 
 case 'login':
     if (empty($cfg['hash'])) fail(409, 'Még nincs jelszó beállítva.');
-    throttle('login', 6, 600);
-    if (!password_verify((string)($in['password'] ?? ''), $cfg['hash'])) fail(401, 'Hibás jelszó.');
-    out(200, ['ok' => true, 'token' => make_token($cfg)]);
+    throttle('login', 8, 600);
+    $pw = (string)($in['password'] ?? ''); $scope = ($in['scope'] ?? 'dev') === 'ops' ? 'ops' : 'dev';
+    $isDev = password_verify($pw, $cfg['hash']);
+    $isOps = !$isDev && !empty($cfg['staffHash']) && password_verify($pw, $cfg['staffHash']);
+    if (!$isDev && !($scope === 'ops' && $isOps)) fail(401, 'Hibás jelszó.');
+    // a levelekben lévő linkekhez megjegyezzük az oldal címét
+    $host = (string)($_SERVER['HTTP_HOST'] ?? '');
+    if ($host !== '' && preg_match('/^[a-z0-9.\-:]+$/i', $host)) {
+        $base = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://') . $host . rtrim(dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/admin.php')), '/') . '/';
+        if (($cfg['baseUrl'] ?? '') !== $base) { $cfg['baseUrl'] = $base; save_cfg($cfg); }
+    }
+    out(200, ['ok' => true, 'token' => make_token($cfg, $isDev ? $scope : 'ops'), 'role' => $isDev ? $scope : 'ops']);
 }
 
 // Innentől belépés kell
-if (!check_token($cfg, (string)($in['token'] ?? ''))) fail(401, 'Lejárt a belépés. Lépj be újra.');
+$ROLE = check_token($cfg, (string)($in['token'] ?? ''));
+if ($ROLE === '') fail(401, 'Lejárt a belépés. Lépj be újra.');
+const OPS_ACTIONS = ['inbox_list', 'inbox_get', 'inbox_file', 'inbox_add', 'inbox_accept', 'inbox_delete', 'summary', 'alias', 'order_cancel',
+    'pick_list', 'pick_get', 'pick_set', 'picklist_pdf', 'picklist_send', 'whoami'];
+if ($ROLE === 'ops' && !in_array($action, OPS_ACTIONS, true)) fail(403, 'Ehhez a fejlesztői belépés kell.');
 
 switch ($action) {
 case 'save':
@@ -185,8 +235,9 @@ case 'save':
         if ($img !== '' && !$okImg($img)) $img = '';
         $images = array_values(array_unique(array_filter((array)($p['images'] ?? []), $okImg)));
         if ($img !== '' && !in_array($img, $images, true)) array_unshift($images, $img);
+        $aliases = array_values(array_unique(array_filter(array_map(fn($a) => $str($a, 40), (array)($p['aliases'] ?? [])))));
         $products[] = [
-            'id' => $id, 'name' => $name, 'cat' => $cat, 'units' => $pu, 'variants' => $variants,
+            'id' => $id, 'name' => $name, 'cat' => $cat, 'units' => $pu, 'variants' => $variants, 'aliases' => array_slice($aliases, 0, 30),
             'orderable' => !empty($p['orderable']), 'cleaned' => !empty($p['cleaned']),
             'hidden' => !empty($p['hidden']), 'image' => $img, 'images' => array_slice($images, 0, 24), 'q' => $str($p['q'] ?? '', 60),
         ];
@@ -247,9 +298,20 @@ case 'pexels_pick':
     $path = save_square($bin, $id);
     out(200, ['ok' => true, 'image' => $path, 'by' => (string)($d['photographer'] ?? '')]);
 
+case 'whoami':
+    out(200, ['ok' => true, 'role' => $ROLE]);
+
+case 'staff_password':   // a rendeléskezelő (csapat) jelszava; üresen törli
+    $pw = (string)($in['password'] ?? '');
+    if ($pw === '') { unset($cfg['staffHash']); save_cfg($cfg); out(200, ['ok' => true, 'hasStaff' => false]); }
+    if (mb_strlen($pw) < 6) fail(422, 'A jelszó legalább 6 karakter legyen.');
+    if (password_verify($pw, $cfg['hash'])) fail(422, 'Ez ne egyezzen a fejlesztői jelszóval.');
+    $cfg['staffHash'] = password_hash($pw, PASSWORD_DEFAULT); save_cfg($cfg);
+    out(200, ['ok' => true, 'hasStaff' => true]);
+
 /* ---------- AI rendelésfelvétel ---------- */
 case 'ai_status':
-    out(200, ['ok' => true, 'hasKey' => !empty($cfg['anthropic']), 'model' => AI_MODEL, 'catalog' => is_file(CATALOG)]);
+    out(200, ['ok' => true, 'hasKey' => !empty($cfg['anthropic']), 'model' => AI_MODEL, 'catalog' => is_file(CATALOG), 'hasStaff' => !empty($cfg['staffHash']), 'learned' => count(ai_learned())]);
 
 case 'email_check':   // e-mail fogadás ellenőrzése és javítása (jogosultság, PHP elérési út)
     $f = __DIR__ . '/email-in.php';
@@ -297,9 +359,11 @@ case 'inbox_list':
     $list = [];
     foreach (glob(inbox_dir() . '/*.json') ?: [] as $f) {
         $it = json_decode((string)file_get_contents($f), true); if (!is_array($it)) continue;
+        if (($it['status'] ?? '') === 'deleted' || ($it['status'] ?? '') === 'rejected') continue;
         $list[] = ['id' => $it['id'], 'source' => $it['source'], 'status' => $it['status'], 'receivedAt' => $it['receivedAt'],
             'from' => $it['from'] ?? '', 'subject' => $it['subject'] ?? '', 'company' => $it['parsed']['company'] ?? '',
-            'items' => count($it['parsed']['items'] ?? []), 'unknown' => count($it['parsed']['unknown'] ?? []),
+            'items' => count($it['parsed']['items'] ?? []), 'questions' => count($it['parsed']['questions'] ?? []),
+            'deliveryDate' => $it['parsed']['deliveryDate'] ?? '', 'hasReply' => !empty($it['hasReply']),
             'orderNo' => $it['orderNo'] ?? '', 'error' => $it['parseError'] ?? ''];
     }
     usort($list, fn($a, $b) => strcmp($b['receivedAt'], $a['receivedAt']));
@@ -341,9 +405,11 @@ case 'inbox_parse':
     inbox_parse($it); inbox_save($it);
     out(200, ['ok' => true, 'item' => $it]);
 
+case 'inbox_delete':   // téves vagy teszt rendelés – eltűnik a listából (a fájl megmarad)
 case 'inbox_reject':
     $it = inbox_load((string)($in['id'] ?? '')); if (!$it) fail(404, 'Nem található.');
-    $it['status'] = 'rejected'; inbox_save($it);
+    if (($it['status'] ?? '') === 'accepted') fail(409, 'Ez már rögzített rendelés – az Összesítőben törölhető.');
+    $it['status'] = 'deleted'; $it['deletedAt'] = date('c'); inbox_save($it);
     out(200, ['ok' => true]);
 
 case 'inbox_accept':
@@ -354,6 +420,8 @@ case 'inbox_accept':
     foreach ((array)($o['items'] ?? []) as $x) {
         $qty = (float)($x['qty'] ?? 0); if ($qty <= 0) continue;
         $p = $P[(string)($x['id'] ?? '')] ?? null;
+        // tanulás: amit a vevő másképp írt, és kézzel/kérdéssel párosítottunk, legközelebb magától felismerjük
+        if ($p && trim((string)($x['orig'] ?? '')) !== '' && !empty($x['learn'])) ai_learn((string)$x['orig'], $p['id']);
         $var = trim((string)($x['variant'] ?? ''));
         if ($p) $items[] = ['name' => $p['name'] . ($var !== '' ? ' – ' . $var : ''), 'product' => $p['name'], 'variant' => $var, 'category' => $p['cat'],
             'qty' => $qty, 'unit' => (string)($x['unit'] ?? ''), 'note' => (string)($x['note'] ?? ''), 'cleaned' => !empty($p['cleaned'])];
@@ -413,12 +481,63 @@ case 'alias':   // {from:"aquaworld resort", to:"Aquaworld"}  – üres "to" tö
     jsave('aliases.json', $alias);
     out(200, ['ok' => true]);
 
-case 'order_cancel':  // kivétel az összesítőből / visszavétel
+case 'order_cancel':  // rendelés törlése (minden tételével) / visszavétel
     $no = preg_replace('/[^A-Z0-9-]/', '', (string)($in['orderNo'] ?? ''));
     $cancel = jfile('cancelled.json');
     if (!empty($in['undo'])) unset($cancel[$no]); else $cancel[$no] = date('c');
     jsave('cancelled.json', $cancel);
+    if (empty($in['undo']) && ($o = find_order($no))) {
+        try { require_once __DIR__ . '/picklist.php'; pl_send_cancel($o); } catch (Throwable $e) { error_log('order_cancel: ' . $e->getMessage()); }
+    }
     out(200, ['ok' => true]);
+
+/* ---------- Szedés ---------- */
+case 'pick_list':   // egy nap rendelései a szedés állapotával
+    $date = (string)($in['date'] ?? '');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) fail(422, 'Hibás dátum.');
+    $cancel = jfile('cancelled.json'); $pick = jfile('picking.json'); $list = [];
+    foreach (read_orders() as $o) {
+        if (($o['deliveryDate'] ?? '') !== $date || !empty($cancel[$o['orderNo'] ?? ''])) continue;
+        $list[] = ['orderNo' => $o['orderNo'], 'company' => $o['company'], 'arriveFrom' => $o['arriveFrom'] ?? '', 'source' => $o['source'] ?? 'web',
+                   'items' => count((array)$o['items'])] + pick_stat($o, $pick[$o['orderNo']] ?? []);
+    }
+    usort($list, fn($a, $b) => strcmp($a['arriveFrom'], $b['arriveFrom']) ?: strcmp($a['company'], $b['company']));
+    $days = []; foreach (read_orders() as $o) if (($o['deliveryDate'] ?? '') >= date('Y-m-d', time() - 86400) && empty($cancel[$o['orderNo'] ?? ''])) $days[$o['deliveryDate']] = ($days[$o['deliveryDate']] ?? 0) + 1;
+    ksort($days);
+    out(200, ['ok' => true, 'date' => $date, 'orders' => $list, 'days' => $days]);
+
+case 'pick_get':
+    $no = preg_replace('/[^A-Z0-9-]/', '', (string)($in['orderNo'] ?? ''));
+    $o = find_order($no); if (!$o) fail(404, 'Nincs ilyen rendelés.');
+    $st = jfile('picking.json')[$no] ?? [];
+    out(200, ['ok' => true, 'order' => pick_sorted($o), 'state' => $st, 'cancelled' => !empty(jfile('cancelled.json')[$no])] + pick_stat($o, $st));
+
+case 'pick_set':    // {orderNo, line (index | "crates" | "boxes"), field: p|m|r|c|kg, value}
+    $no = preg_replace('/[^A-Z0-9-]/', '', (string)($in['orderNo'] ?? ''));
+    $o = find_order($no); if (!$o) fail(404, 'Nincs ilyen rendelés.');
+    $line = (string)($in['line'] ?? ''); $field = (string)($in['field'] ?? ''); $val = $in['value'] ?? '';
+    $f = DATA_DIR . '/picking.json';
+    $fh = fopen($f, 'c+'); if (!$fh || !flock($fh, LOCK_EX)) fail(500, 'Nem sikerült menteni.');
+    $all = json_decode(stream_get_contents($fh) ?: '{}', true) ?: [];
+    $st = $all[$no] ?? ['lines' => []];
+    if ($line === 'crates' || $line === 'boxes') $st[$line] = mb_substr(preg_replace('/[^0-9]/', '', (string)$val), 0, 4);
+    elseif (ctype_digit($line) && (int)$line < count((array)$o['items']) && in_array($field, ['p', 'm', 'r', 'c', 'kg'], true)) {
+        if ($field === 'kg') $st['lines'][$line]['kg'] = mb_substr(preg_replace('/[^0-9,.]/', '', (string)$val), 0, 8);
+        else $st['lines'][$line][$field] = !empty($val);
+        if ($field === 'm' && empty($val)) $st['lines'][$line]['r'] = false;
+    } else { flock($fh, LOCK_UN); fclose($fh); fail(422, 'Hibás mező.'); }
+    $st['updatedAt'] = date('c');
+    $all[$no] = $st;
+    ftruncate($fh, 0); rewind($fh); fwrite($fh, json_encode($all, JSON_UNESCAPED_UNICODE)); flock($fh, LOCK_UN); fclose($fh);
+    out(200, ['ok' => true, 'state' => $st] + pick_stat($o, $st));
+
+case 'picklist_pdf':
+case 'picklist_send':
+    $no = preg_replace('/[^A-Z0-9-]/', '', (string)($in['orderNo'] ?? ''));
+    $o = find_order($no); if (!$o) fail(404, 'Nincs ilyen rendelés.');
+    require_once __DIR__ . '/picklist.php';
+    if ($action === 'picklist_send') out(200, ['ok' => pl_send($o)]);
+    out(200, ['ok' => true, 'name' => pl_filename($o), 'data' => 'data:application/pdf;base64,' . base64_encode(pl_build($o))]);
 
 default:
     fail(400, 'Ismeretlen művelet.');

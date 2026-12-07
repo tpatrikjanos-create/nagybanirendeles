@@ -59,9 +59,9 @@ if ($action === 'chat') {
     }
     if (!$msgs || $msgs[0]['role'] !== 'user') array_unshift($msgs, ['role' => 'user', 'content' => 'Szia, rendelni szeretnék.']);
     if (end($msgs)['role'] !== 'user') jout(400, ['ok' => false, 'error' => 'Hiányzó üzenet.']);
-    $r = ai_call(ai_system('chat'), $msgs, 1500);
+    $r = ai_call(ai_system('chat'), $msgs, 2500);
     if (!$r['ok']) jout(502, $r);
-    jout(200, ['ok' => true] + ai_clean_items($r['data']));
+    jout(200, ['ok' => true] + ai_clean_items($r['data'], 'chat'));
 }
 
 if ($action === 'photo') {
@@ -71,9 +71,9 @@ if ($action === 'photo') {
     if ($bin === false || strlen($bin) < 1000) jout(422, ['ok' => false, 'error' => 'A képet nem sikerült beolvasni.']);
     $block = ai_image_block($bin);
     if (!$block) jout(413, ['ok' => false, 'error' => 'A kép túl nagy.']);
-    $r = ai_call(ai_system('extract'), [['role' => 'user', 'content' => [$block, ['type' => 'text', 'text' => 'Olvasd ki erről a képről a rendelést.']]]], 3000);
+    $r = ai_call(ai_system('photo'), [['role' => 'user', 'content' => [$block, ['type' => 'text', 'text' => 'Olvasd ki erről a képről a rendelést.']]]], 4000);
     if (!$r['ok']) jout(502, $r);
-    jout(200, ['ok' => true] + ai_clean_items($r['data']));
+    jout(200, ['ok' => true] + ai_clean_items($r['data'], 'photo'));
 }
 
 jout(400, ['ok' => false, 'error' => 'Ismeretlen művelet.']);

@@ -21,6 +21,7 @@ function elog(string $m): void { @file_put_contents(__DIR__ . '/rendelesek/email
 elog('indul (PHP ' . PHP_VERSION . ')');
 register_shutdown_function(function () { $e = error_get_last(); if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) elog('HIBA: ' . $e['message'] . ' (' . basename($e['file']) . ':' . $e['line'] . ')'); });
 require __DIR__ . '/ai-lib.php';
+require __DIR__ . '/mail-lib.php';
 if (!is_dir(DATA_DIR)) @mkdir(DATA_DIR, 0750, true);
 if (!is_file(DATA_DIR . '/.htaccess')) @file_put_contents(DATA_DIR . '/.htaccess', "Require all denied\nDeny from all\n");
 
@@ -45,6 +46,7 @@ function parse_headers(string $h): array {
     return $out;
 }
 function hdr_decode(string $v): string {
+    if (strpos($v, '=?') === false) return mb_check_encoding($v, 'UTF-8') ? $v : (string)@iconv('ISO-8859-2', 'UTF-8//IGNORE', $v);
     return function_exists('iconv_mime_decode') ? (string)@iconv_mime_decode($v, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8') : $v;
 }
 function hparam(string $v, string $name): string {
@@ -77,7 +79,11 @@ function walk(string $part, array &$text, array &$html, array &$imgs, int $depth
         return;
     }
     $data = decode_body($b, $H['content-transfer-encoding'] ?? '');
-    if (strpos($ct, 'image/') === 0) { if (strlen($data) > 2000) $imgs[] = $data; return; }
+    if (strpos($ct, 'image/') === 0) {
+        // a saját leveleink képei (logó, furgon) egy válaszban visszajöhetnek – ezek nem rendelések
+        if (preg_match('/logo-mail|truck-mail|@nagybani/i', ($H['content-type'] ?? '') . ($H['content-disposition'] ?? '') . ($H['content-id'] ?? ''))) return;
+        if (strlen($data) > 2000) $imgs[] = $data; return;
+    }
     if (strpos($ct, 'text/plain') === 0 && stripos($H['content-disposition'] ?? '', 'attachment') === false) { $text[] = to_utf8($data, hparam($ct, 'charset')); return; }
     if (strpos($ct, 'text/html') === 0) { $html[] = to_utf8($data, hparam($ct, 'charset')); return; }
 }
@@ -87,7 +93,9 @@ $H = parse_headers($head);
 $from = hdr_decode($H['from'] ?? '');
 $fromEmail = preg_match('/[\w.+\-]+@[\w\-]+(\.[\w\-]+)+/', $from, $m) ? strtolower($m[0]) : '';
 // Saját magunknak küldött levelek (visszaigazolások) és automatikus válaszok kihagyása
-if ($fromEmail === 'rendeles@nagybanigastro.hu' || stripos($H['auto-submitted'] ?? '', 'auto-') === 0 || preg_match('/mailer-daemon|postmaster/i', $fromEmail)) { elog('kihagyva: ' . $fromEmail); exit(0); }
+$subject = hdr_decode($H['subject'] ?? '');
+if ($fromEmail === strtolower(FROM_EMAIL) || stripos($H['auto-submitted'] ?? '', 'auto-') === 0 || preg_match('/mailer-daemon|postmaster/i', $fromEmail)
+    || stripos($subject, 'SZEDÉSLISTA') !== false || preg_match('/^(automatic reply|automatikus válasz|out of office|házon kívül)/iu', $subject)) { elog('kihagyva: ' . $fromEmail . ' – ' . $subject); exit(0); }
 
 $text = []; $html = []; $imgs = [];
 walk($raw, $text, $html, $imgs);
@@ -99,21 +107,50 @@ if ($body === '' && $html) {
     $body = preg_replace("/\n{3,}/", "\n\n", $body);
 }
 
-$id = date('ymd-His') . '-' . substr(bin2hex(random_bytes(3)), 0, 5);
-$files = [];
-foreach (array_slice($imgs, 0, 6) as $i => $bin) {
-    $fn = $id . '-' . ($i + 1) . '.jpg';
-    if (function_exists('imagecreatefromstring') && ($im = @imagecreatefromstring($bin))) {
-        imagejpeg($im, inbox_dir() . '/' . $fn, 88); imagedestroy($im); $files[] = $fn;
+/** A válaszlevélből csak az új rész kell (az idézett eredetit levágjuk) */
+function strip_quote(string $t): string {
+    $lines = preg_split("/\r?\n/", $t); $out = [];
+    foreach ($lines as $l) {
+        if (preg_match('/^\s*>/', $l)) break;
+        if (preg_match('/^(On .+wrote:|.+ írta:|-{2,}\s*Original Message|-{2,}\s*Eredeti üzenet|From:\s|Feladó:\s)/iu', trim($l))) break;
+        $out[] = $l;
     }
+    return trim(implode("\n", $out));
 }
+$saveImages = function (string $id) use ($imgs): array {
+    $files = [];
+    foreach (array_slice($imgs, 0, 6) as $i => $bin) {
+        $fn = $id . '-' . ($i + 1) . '.jpg';
+        if (function_exists('imagecreatefromstring') && ($im = @imagecreatefromstring($bin))) { imagejpeg($im, inbox_dir() . '/' . $fn, 88); imagedestroy($im); $files[] = $fn; }
+    }
+    return $files;
+};
+
+// ---------- Válasz a pontosító kérdéseinkre: a meglévő tételhez kötjük ----------
+if (preg_match('/\[#([0-9]{6}-[0-9]{6}-[a-f0-9]{5})\]/', $subject, $mm) && ($orig = inbox_load($mm[1]))) {
+    $reply = strip_quote($body);
+    $orig['replies'][] = ['date' => date('c'), 'from' => mb_substr($from, 0, 200), 'text' => mb_substr($reply !== '' ? $reply : $body, 0, 20000), 'files' => $saveImages($orig['id'] . '-r' . count((array)($orig['replies'] ?? [])))];
+    foreach (end($orig['replies'])['files'] as $f) $orig['files'][] = $f;
+    $orig['hasReply'] = true;
+    if (($orig['status'] ?? '') === 'new' && ai_key() !== '') inbox_parse($orig);
+    inbox_save($orig);
+    m_send_ai_notice($orig, 'reply');
+    elog('válasz: ' . $orig['id'] . ' (' . $fromEmail . ')');
+    exit(0);
+}
+
+$id = date('ymd-His') . '-' . substr(bin2hex(random_bytes(3)), 0, 5);
 $item = [
     'id' => $id, 'source' => 'email', 'status' => 'new', 'receivedAt' => date('c'),
     'from' => mb_substr($from, 0, 200), 'fromEmail' => $fromEmail,
-    'subject' => mb_substr(hdr_decode($H['subject'] ?? ''), 0, 300), 'date' => $H['date'] ?? '',
-    'text' => mb_substr($body, 0, 50000), 'files' => $files, 'parsed' => null, 'parseError' => '',
+    'subject' => mb_substr($subject, 0, 300), 'date' => $H['date'] ?? '',
+    'text' => mb_substr($body, 0, 50000), 'files' => $saveImages($id), 'parsed' => null, 'parseError' => '', 'replies' => [],
 ];
 if (ai_key() !== '') inbox_parse($item); else $item['parseError'] = 'Az AI nincs bekapcsolva, a rendelést kézzel kell felvinni.';
+$n = count($item['parsed']['items'] ?? []);
 inbox_save($item);
-elog('mentve: ' . $id . ' (' . $fromEmail . ', ' . count($item['parsed']['items'] ?? []) . ' tétel' . ($item['parseError'] ? ', AI: ' . $item['parseError'] : '') . ')');
+// Értesítések: nekünk (info@), és a vevőnek, hogy megkaptuk és átnézzük (a kérdésekkel)
+if ($n > 0 || $item['parseError'] !== '') m_send_ai_notice($item, 'new');
+if ($n > 0) { $item['pendingMailAt'] = m_send_pending($item) ? date('c') : ''; inbox_save($item); }
+elog('mentve: ' . $id . ' (' . $fromEmail . ', ' . $n . ' tétel' . ($item['parseError'] ? ', AI: ' . $item['parseError'] : '') . ')');
 exit(0);
