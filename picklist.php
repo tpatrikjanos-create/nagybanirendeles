@@ -223,7 +223,7 @@ function pl_send(array $o): bool {
         . m_card('<div style="font-size:14px;line-height:1.55;color:' . M_MUTED . '">Tételenként: Kiszedve · Hiány · Pótolva · Ellenőrizve, mellette a mért / küldött mennyiség. A végén a kiküldött rekeszek és ládák száma. Hiány esetén a rendelés addig nem mehet fel az autóra, amíg pótolva nincs.</div>', '16px 22px'),
         'Automatikus levél a rendelési rendszerből.');
     $text = pl_subject($o) . "\n\nA nyomtatható szedéslista csatolva: $fn\n" . m_items_text($o['items'], '[ ] ');
-    return m_send(PICKLIST_EMAIL, pl_subject($o), $text, $html, FROM_EMAIL, m_imgs(false), [$fn => $pdf]);
+    return m_send(PICKLIST_EMAIL, pl_subject($o), $text, $html, FROM_EMAIL, m_imgs(false), [$fn => $pdf], ['kind' => 'picklist', 'ref' => [$o['orderNo']], 'company' => $o['company']]);
 }
 function pl_send_cancel(array $o): bool {
     if (PICKLIST_EMAIL === '') return false;
@@ -232,5 +232,5 @@ function pl_send_cancel(array $o): bool {
         . m_card('<div style="font-size:22px;font-weight:800;color:' . M_INK . '">' . m_h($o['company']) . ' – ' . m_h($o['orderNo']) . '</div>'
         . '<div style="font-size:14.5px;line-height:1.5;color:' . M_MUTED . ';margin-top:6px">Ezt a rendelést törölték. A(z) ' . m_h(m_day($o['deliveryDate'], true)) . ' szállításra kinyomtatott szedéslistáját ne szedjétek ki.</div>'),
         'Automatikus levél a rendelési rendszerből.');
-    return m_send(PICKLIST_EMAIL, $subj, "$subj\n\nEzt a rendelést törölték, a szedéslistáját ne szedjétek ki.\n", $html, FROM_EMAIL, m_imgs(false));
+    return m_send(PICKLIST_EMAIL, $subj, "$subj\n\nEzt a rendelést törölték, a szedéslistáját ne szedjétek ki.\n", $html, FROM_EMAIL, m_imgs(false), [], ['kind' => 'cancel', 'ref' => [$o['orderNo']], 'company' => $o['company']]);
 }

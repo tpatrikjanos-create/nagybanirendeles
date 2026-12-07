@@ -125,10 +125,25 @@ function m_button(string $href, string $label): string {
 }
 
 /* ---------- Küldés: szöveg + HTML + beágyazott képek + csatolmányok ---------- */
-function m_send(string $to, string $subject, string $text, string $html, string $replyTo = FROM_EMAIL, array $inline = [], array $attach = []): bool {
+/** Kiküldött levelek naplója (rendelesek/levelek) – a rendeléskezelő Levelek fülén látszik, 90 napig. */
+function m_log(array $rec): void {
+    $dir = (defined('DATA_DIR') ? DATA_DIR : __DIR__ . '/rendelesek') . '/levelek';
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    $id = date('ymd-His') . '-' . substr(bin2hex(random_bytes(4)), 0, 6);
+    @file_put_contents("$dir/$id.json", json_encode(['id' => $id, 'at' => date('c')] + $rec, JSON_UNESCAPED_UNICODE), LOCK_EX);
+    if (random_int(1, 25) === 1) foreach (glob("$dir/*.json") ?: [] as $f) if (filemtime($f) < time() - 90 * 86400) @unlink($f);
+}
+/** $meta: ['kind' => confirm|order|pending|ai_notice|picklist|cancel, 'ref' => [rendelésszám / beérkezett azonosító], 'company' => …] */
+function m_send(string $to, string $subject, string $text, string $html, string $replyTo = FROM_EMAIL, array $inline = [], array $attach = [], array $meta = []): bool {
     if (defined('MAIL_LOG')) {   // tesztkörnyezet
         @file_put_contents(MAIL_LOG, json_encode(['to' => $to, 'subject' => $subject, 'attach' => array_keys($attach), 'html' => $html, 'text' => $text], JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND);
     }
+    $ok = m_send_raw($to, $subject, $text, $html, $replyTo, $inline, $attach);
+    m_log(['to' => $to, 'subject' => $subject, 'kind' => (string)($meta['kind'] ?? ''), 'ref' => array_values(array_filter((array)($meta['ref'] ?? []))),
+           'company' => (string)($meta['company'] ?? ''), 'ok' => $ok, 'attach' => array_keys($attach), 'html' => $html]);
+    return $ok;
+}
+function m_send_raw(string $to, string $subject, string $text, string $html, string $replyTo = FROM_EMAIL, array $inline = [], array $attach = []): bool {
     $alt = 'nba_' . bin2hex(random_bytes(8)); $rel = 'nbr_' . bin2hex(random_bytes(8)); $mix = 'nbm_' . bin2hex(random_bytes(8));
     $altPart = "--$alt\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text))
              . "--$alt\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html))
@@ -200,34 +215,31 @@ function m_ai_lines(array $parsed): array {
     ];
     return $out;
 }
-/** A vevőnek: „Megkaptuk, átnézzük” + a kérdések. A tárgyban a hivatkozás, hogy a válasz ide kötődjön. */
+/** A vevőnek: „Megkaptuk, megerősítésre vár” – kérdés nélkül. A tárgyban a hivatkozás, hogy egy esetleges válasz ide kötődjön. */
 function m_send_pending(array $item): bool {
     $to = (string)($item['fromEmail'] ?? ''); $p = (array)($item['parsed'] ?? []);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
-    $lines = m_ai_lines($p); $qs = (array)($p['questions'] ?? []);
-    $company = (string)($p['company'] ?? ''); $date = (string)($p['deliveryDate'] ?? '');
+    $company = (string)($p['company'] ?? '');
     $ref = '[#' . $item['id'] . ']';
     $hero = '<div style="font-size:15px;color:' . M_MUTED . '">Kedves Partnerünk!</div>'
         . '<div style="font-size:25px;line-height:1.15;font-weight:800;letter-spacing:-.5px;color:' . M_INK . ';margin:6px 0 8px">Megkaptuk a rendelését!</div>'
-        . '<div style="font-size:14.5px;line-height:1.5;color:' . M_MUTED . '">Kollégánk most nézi át. ' . ($qs ? 'Néhány dolgot még pontosítanunk kell – kérjük, <b style="color:' . M_INK . '">válaszoljon erre a levélre</b> a lenti kérdések sorszámával (pl. „1. kg, 2. kocka”).' : 'Hamarosan küldjük a végleges visszaigazolást.') . '</div>'
+        . '<div style="font-size:14.5px;line-height:1.55;color:' . M_MUTED . '">Kollégánk átnézi, és hamarosan küldjük a <b style="color:' . M_INK . '">végleges visszaigazolást</b> a rendelt tételekkel és a szállítás idejével. Addig nincs teendője.</div>'
         . '<div style="margin-top:14px">' . m_truck(190) . '</div>';
-    $sum = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:-5px"><tr>'
-        . m_cell('Konyha', $company !== '' ? m_h($company) : '<span style="color:' . M_MUTED . ';font-weight:600">pontosítjuk</span>')
-        . m_cell('Szállítás napja', $date !== '' ? m_h(m_day($date, true)) : '<span style="font-weight:600">pontosítjuk</span>', $date !== '' ? M_GREEN : '#fff1c2', $date !== '' ? '#ffffff' : '#5c4300')
-        . '</tr></table>';
-    $html = m_wrap('Megkaptuk a rendelését' . ($qs ? ', ' . count($qs) . ' kérdésünk van.' : '.'),
-        m_header(m_pill('ÁTNÉZÉS ALATT', '#fff1c2', '#7a5a00'))
-        . m_card($hero, '24px')
-        . m_card($sum, '17px')
-        . ($qs ? m_card(m_h2('Kérdéseink', '(' . count($qs) . ')') . '<div style="font-size:13.5px;color:' . M_MUTED . ';margin:4px 0 6px">Elég a sorszám és a válasz, pl. „1. kg”.</div>' . m_questions($qs, (array)($p['items'] ?? [])), '20px 22px 12px', 'border-color:#f5d76e;') : '')
-        . ($lines ? m_card(m_h2('Ezt olvastuk ki', '(' . count($lines) . ' tétel)') . m_items($lines), '20px 22px 12px') : '')
+    $info = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:-5px"><tr>'
+        . m_cell('Állapot', 'Megerősítésre vár', '#fff1c2', '#5c4300')
+        . m_cell('Beérkezett', m_h(m_day(date('Y-m-d')) . ' ' . date('H:i')))
+        . '</tr></table>'
+        . '<div style="font-size:13.5px;line-height:1.5;color:' . M_MUTED . ';margin-top:12px">Sürgős módosítás esetén hívjon minket: <a href="tel:+36707729373" style="color:' . M_GREEN_D . ';font-weight:800;text-decoration:none">' . PHONE . '</a></div>';
+    $html = m_wrap('Megkaptuk a rendelését, hamarosan visszaigazoljuk.',
+        m_header(m_pill('MEGERŐSÍTÉSRE VÁR', '#fff1c2', '#7a5a00'))
+        . m_card($hero, '24px', 'background:#f4f8f1;')
+        . m_card($info, '17px')
         . m_card(m_sign()),
-        'Ez automatikus visszajelzés. A rendelés az elfogadás után válik véglegessé, arról külön levelet küldünk.');
-    $text = "Kedves Partnerünk!\n\nMegkaptuk a rendelését, kollégánk most nézi át.\n";
-    if ($qs) { $text .= "\nKérjük, válaszoljon erre a levélre a kérdések sorszámával:\n"; foreach (array_values($qs) as $i => $q) $text .= ($i + 1) . '. ' . $q['text'] . ($q['options'] ? ' (' . implode(' / ', array_column($q['options'], 'label')) . ')' : '') . "\n"; }
-    if ($lines) $text .= "\nEzt olvastuk ki:\n" . m_items_text($lines);
-    $text .= "\nÜdvözlettel,\nNagybani Gastro Zrt.\n" . PHONE . "\n";
-    return m_send($to, 'Megkaptuk a rendelését – ' . ($qs ? 'kérdésünk van ' : 'átnézzük ') . $ref, $text, $html, FROM_EMAIL, m_imgs(true));
+        'Ez automatikus visszajelzés. A rendelés a visszaigazolással válik véglegessé.');
+    $text = "Kedves Partnerünk!\n\nMegkaptuk a rendelését. Kollégánk átnézi, és hamarosan küldjük a végleges visszaigazolást.\n"
+          . "Sürgős módosítás esetén hívjon minket: " . PHONE . "\n\nÜdvözlettel,\nNagybani Gastro Zrt.\n";
+    return m_send($to, 'Megkaptuk a rendelését – megerősítésre vár ' . $ref, $text, $html, FROM_EMAIL, m_imgs(true), [],
+        ['kind' => 'pending', 'ref' => [$item['id']], 'company' => $company]);
 }
 /** Belső értesítő: új (vagy megválaszolt) AI-rendelés vár jóváhagyásra */
 function m_send_ai_notice(array $item, string $kind = 'new'): bool {
@@ -252,5 +264,6 @@ function m_send_ai_notice(array $item, string $kind = 'new'): bool {
         . ($lines ? m_card(m_h2('Kiolvasott tételek') . m_items($lines, true), '20px 22px 12px') : ''),
         'Az elfogadásig a rendelés nem kerül az összesítőbe és a szedéslistára.');
     $text = "$title – jóváhagyásra vár\n\n$who\n" . ($item['from'] ?? '') . "\n\nMegnyitás: $url\n\nTételek: " . count($lines) . ", nyitott kérdés: " . count($qs) . "\n" . m_items_text($lines);
-    return m_send(NOTIFY_EMAIL, ($kind === 'reply' ? 'Válasz érkezett' : 'Új AI-rendelés') . " · $who · jóváhagyásra vár", $text, $html, ($item['fromEmail'] ?? '') ?: FROM_EMAIL, m_imgs(false));
+    return m_send(NOTIFY_EMAIL, ($kind === 'reply' ? 'Válasz érkezett' : 'Új AI-rendelés') . " · $who · jóváhagyásra vár", $text, $html, ($item['fromEmail'] ?? '') ?: FROM_EMAIL, m_imgs(false), [],
+        ['kind' => 'ai_notice', 'ref' => [$item['id']], 'company' => (string)($p['company'] ?? '')]);
 }

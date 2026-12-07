@@ -206,7 +206,7 @@ case 'login':
 $ROLE = check_token($cfg, (string)($in['token'] ?? ''));
 if ($ROLE === '') fail(401, 'Lejárt a belépés. Lépj be újra.');
 const OPS_ACTIONS = ['inbox_list', 'inbox_get', 'inbox_file', 'inbox_add', 'inbox_accept', 'inbox_delete', 'summary', 'alias', 'order_cancel',
-    'pick_list', 'pick_get', 'pick_set', 'picklist_pdf', 'picklist_send', 'whoami'];
+    'pick_list', 'pick_get', 'pick_set', 'picklist_pdf', 'picklist_send', 'whoami', 'mail_list', 'mail_get'];
 if ($ROLE === 'ops' && !in_array($action, OPS_ACTIONS, true)) fail(403, 'Ehhez a fejlesztői belépés kell.');
 
 switch ($action) {
@@ -432,7 +432,7 @@ case 'inbox_accept':
     }
     $GLOBALS['NB_INTERNAL_ORDER'] = [
         'company' => (string)($o['company'] ?? ''), 'email' => (string)($o['email'] ?? ''), 'deliveryDate' => (string)($o['deliveryDate'] ?? ''),
-        'arriveFrom' => (string)($o['arriveFrom'] ?? ''), 'hasKey' => !empty($o['hasKey']), 'payment' => (string)($o['payment'] ?? ''), 'source' => $it['source'] === 'photo' ? 'photo' : 'email', 'items' => $items,
+        'arriveFrom' => (string)($o['arriveFrom'] ?? ''), 'hasKey' => !empty($o['hasKey']), 'inboxId' => $it['id'], 'payment' => (string)($o['payment'] ?? ''), 'source' => $it['source'] === 'photo' ? 'photo' : 'email', 'items' => $items,
     ];
     // A rendelés rögzítését és a leveleket a send-order.php végzi; a sikeres válasz előtt jelöljük meg a tételt.
     register_shutdown_function(function () use ($it) {
@@ -492,6 +492,29 @@ case 'order_cancel':  // rendelés törlése (minden tételével) / visszavétel
         try { require_once __DIR__ . '/picklist.php'; pl_send_cancel($o); } catch (Throwable $e) { error_log('order_cancel: ' . $e->getMessage()); }
     }
     out(200, ['ok' => true]);
+
+/* ---------- Kiküldött levelek ---------- */
+case 'mail_list':   // {q, kind, refs[], page}
+    $dir = DATA_DIR . '/levelek'; $files = glob($dir . '/*.json') ?: []; rsort($files);
+    $q = mb_strtolower(trim((string)($in['q'] ?? ''))); $kind = (string)($in['kind'] ?? '');
+    $refs = array_values(array_filter(array_map('strval', (array)($in['refs'] ?? []))));
+    $page = max(0, (int)($in['page'] ?? 0)); $per = 60; $out = []; $n = 0;
+    foreach ($files as $f) {
+        $m = json_decode((string)file_get_contents($f), true); if (!is_array($m)) continue;
+        if ($kind !== '' && ($m['kind'] ?? '') !== $kind) continue;
+        if ($refs && !array_intersect($refs, (array)($m['ref'] ?? []))) continue;
+        if ($q !== '' && mb_strpos(mb_strtolower(($m['to'] ?? '') . ' ' . ($m['subject'] ?? '') . ' ' . ($m['company'] ?? '') . ' ' . implode(' ', (array)($m['ref'] ?? []))), $q) === false) continue;
+        if ($n++ < $page * $per) continue;
+        if (count($out) >= $per) { $more = true; break; }
+        unset($m['html']); $out[] = $m;
+    }
+    out(200, ['ok' => true, 'items' => $out, 'more' => !empty($more)]);
+
+case 'mail_get':
+    $id = preg_replace('/[^a-z0-9-]/', '', (string)($in['id'] ?? ''));
+    $f = DATA_DIR . '/levelek/' . $id . '.json';
+    if ($id === '' || !is_file($f)) fail(404, 'Nem található.');
+    out(200, ['ok' => true, 'mail' => json_decode((string)file_get_contents($f), true)]);
 
 /* ---------- Szedés ---------- */
 case 'pick_list':   // egy nap rendelései a szedés állapotával

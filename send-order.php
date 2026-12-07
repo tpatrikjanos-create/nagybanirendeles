@@ -212,7 +212,7 @@ $tips = m_h2('Jó tudni') . '<table role="presentation" cellspacing="0" cellpadd
   . $tick('Vasárnap nem szállítunk.') . '</table>';
 $html = m_wrap("Rendelés rögzítve: $company, $dateShort, $arrive. Rendelésszám: $orderNo",
     m_header(m_pill(m_h($orderNo), M_MINT, M_GREEN_D))
-  . m_card($heroInner, '24px')
+  . m_card($heroInner, '24px', 'background:#f4f8f1;')
   . m_card($summary, '17px')
   . m_card(m_h2('Rendelt tételek', '(' . count($clean) . ')') . m_items($clean), '20px 22px 12px')
   . m_card($tips)
@@ -258,8 +258,10 @@ if (PICKLIST_EMAIL !== '' && is_file(__DIR__ . '/picklist.php')) {
     } catch (Throwable $e) { error_log('send-order.php: szedéslista hiba: ' . $e->getMessage()); }
 }
 
-$sent = $email === '' ? true : m_send($email, ($INTERNAL ? "Rendelését elfogadtuk ($orderNo)" : "Megrendelését rögzítettük ($orderNo)") . ' – Nagybani Gastro', $text, $html, FROM_EMAIL, m_imgs(true));
-if (NOTIFY_EMAIL !== '') m_send(NOTIFY_EMAIL, "Új rendelés · $company · $dateShort $arriveS · $orderNo", $textInternal, $htmlInternal, $email ?: FROM_EMAIL, m_imgs(false));
+$sent = $email === '' ? true : m_send($email, ($INTERNAL ? "Rendelését elfogadtuk ($orderNo)" : "Megrendelését rögzítettük ($orderNo)") . ' – Nagybani Gastro', $text, $html, FROM_EMAIL, m_imgs(true), [],
+    ['kind' => 'confirm', 'ref' => [$orderNo, (string)($data['inboxId'] ?? '')], 'company' => $company]);
+if (NOTIFY_EMAIL !== '') m_send(NOTIFY_EMAIL, "Új rendelés · $company · $dateShort $arriveS · $orderNo", $textInternal, $htmlInternal, $email ?: FROM_EMAIL, m_imgs(false), [],
+    ['kind' => 'order', 'ref' => [$orderNo, (string)($data['inboxId'] ?? '')], 'company' => $company]);
 if (!$sent) {
     error_log("send-order.php: mail() sikertelen ($orderNo, $email)");
     out(200, ['ok' => false, 'orderNo' => $orderNo, 'error' => 'Az e-mail küldése nem sikerült.']);
