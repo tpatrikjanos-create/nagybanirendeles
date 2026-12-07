@@ -285,6 +285,8 @@ h2,.cat h3,.top h1{font-weight:800!important;letter-spacing:-.02em}
       <li><b>Advanced Options</b> → <b>Pipe to a Program</b> → <code id="ai-pipe">public_html/rendeles/email-in.php</code></li>
       <li>Fájlkezelőben az <b>email-in.php</b> engedélye legyen <b>755</b>.</li>
     </ol>
+    <div style="display:flex;gap:8px;margin:6px 0 10px"><button class="btn ghost" type="button" id="em-check">E-mail fogadás ellenőrzése és javítása</button></div>
+    <pre id="em-out" hidden style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:12px;font-size:12.5px;max-height:360px;overflow:auto"></pre>
     <p class="hint">Ezután minden levél, ami a rendeles@ címre jön, megjelenik a <b>Beérkezett</b> fülön a kiolvasott rendeléssel. A postafiókba ugyanúgy megérkezik.</p>
   </div>
 </main>
@@ -880,6 +882,16 @@ $("#ai-test").addEventListener("click", async () => {
   b.disabled = false; b.textContent = "AI kapcsolat tesztelése";
   const o = $("#ai-test-out"); o.hidden = false;
   o.textContent = d.ok ? (d.result.ok ? "✓ Működik (" + d.ms + " ms)\n\n" : "✗ " + d.result.error + "\n\n") + JSON.stringify({ debug:d.debug, php:d.php, curl:d.curl, catalog:d.catalog }, null, 2) : (d.error || "Hiba");
+});
+$("#em-check").addEventListener("click", async () => {
+  const d = await api({ action:"email_check", token }); const o = $("#em-out"); o.hidden = false;
+  if(!d.ok){ o.textContent = d.error || "Hiba"; return; }
+  o.textContent = (d.fixed.length ? "Javítva: " + d.fixed.join(", ") + "\n" : "Nem kellett javítani.\n")
+    + "Fájl: " + d.path + "\nJogosultság: " + d.perm + "\nElső sor: " + d.shebang
+    + "\nPHP a szerveren: " + Object.entries(d.php).map(([k, v]) => `${k} ${v ? "✓" : "✗"}`).join(", ")
+    + "\nBeérkezett levelek (nyers): " + d.raw + ", feldolgozva: " + d.inbox
+    + "\n\nNapló (utolsó sorok):\n" + (d.log || "– még egyszer sem futott, a levél nem jutott el a szkriptig –");
+  if(d.fixed.length) $("#ai-pipe").textContent = d.path.replace(/^.*?public_html/, "public_html");
 });
 $("#ai-save").addEventListener("click", async () => {
   const d = await api({ action:"ai_key", token, key:$("#ai-key").value.trim() });

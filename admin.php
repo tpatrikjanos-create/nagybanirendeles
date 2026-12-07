@@ -251,6 +251,35 @@ case 'pexels_pick':
 case 'ai_status':
     out(200, ['ok' => true, 'hasKey' => !empty($cfg['anthropic']), 'model' => AI_MODEL, 'catalog' => is_file(CATALOG)]);
 
+case 'email_check':   // e-mail fogadás ellenőrzése és javítása (jogosultság, PHP elérési út)
+    $f = __DIR__ . '/email-in.php';
+    if (!is_file($f)) fail(404, 'Hiányzik az email-in.php a tárhelyről.');
+    $res = ['fixed' => []];
+    $cands = ['/usr/local/bin/php', '/usr/bin/php', '/opt/cpanel/ea-php' . PHP_MAJOR_VERSION . PHP_MINOR_VERSION . '/root/usr/bin/php'];
+    $found = [];
+    foreach ($cands as $c) { $ok = @is_executable($c); $found[$c] = $ok; }
+    $res['php'] = $found;
+    $src = (string)file_get_contents($f);
+    $first = strtok($src, "\n");
+    $res['shebang'] = $first;
+    $best = '';
+    foreach ($found as $c => $ok) if ($ok) { $best = $c; break; }
+    if ($best !== '' && trim($first) !== '#!' . $best . ' -q') {
+        $src = preg_replace('/^#![^\n]*\n/', '#!' . $best . " -q\n", $src, 1);
+        $src = str_replace("\r\n", "\n", $src);
+        if (@file_put_contents($f, $src) !== false) { $res['fixed'][] = 'PHP útvonal: ' . $best; $res['shebang'] = '#!' . $best . ' -q'; }
+    } elseif (strpos($src, "\r\n") !== false) { @file_put_contents($f, str_replace("\r\n", "\n", $src)); $res['fixed'][] = 'Windows-sorvégek'; }
+    $perm = substr(sprintf('%o', fileperms($f)), -3);
+    if ($perm !== '755' && @chmod($f, 0755)) { $res['fixed'][] = 'jogosultság ' . $perm . ' → 755'; $perm = '755'; }
+    clearstatcache();
+    $res['perm'] = substr(sprintf('%o', fileperms($f)), -3);
+    $log = DATA_DIR . '/email-in.log';
+    $res['log'] = is_file($log) ? implode("\n", array_slice(file($log, FILE_IGNORE_NEW_LINES), -15)) : '';
+    $res['raw'] = count(glob(DATA_DIR . '/inbox-raw/*.eml') ?: []);
+    $res['inbox'] = count(glob(DATA_DIR . '/inbox/*.json') ?: []);
+    $res['path'] = $f;
+    out(200, ['ok' => true] + $res);
+
 case 'ai_test':   // diagnosztika: egy rövid próbahívás, a nyers válasszal
     $t0 = microtime(true);
     $r = ai_call('Válaszolj röviden magyarul.', [['role' => 'user', 'content' => 'Próba: 2 kg sárgarépát kérek.']], 300);

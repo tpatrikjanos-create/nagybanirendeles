@@ -1,4 +1,4 @@
-#!/usr/bin/php -q
+#!/usr/local/bin/php -q
 <?php
 /**
  * Nagybani Gastro – beérkező rendelési e-mailek feldolgozása.
@@ -15,12 +15,19 @@
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }   // böngészőből nem hívható
 error_reporting(0);
 date_default_timezone_set('Europe/Budapest');
+// Napló: minden futás és minden hiba a rendelesek/email-in.log fájlba kerül (a fejlesztői módban látszik)
+function elog(string $m): void { @file_put_contents(__DIR__ . '/rendelesek/email-in.log', date('Y-m-d H:i:s') . ' ' . $m . "\n", FILE_APPEND); }
+@mkdir(__DIR__ . '/rendelesek', 0750, true);
+elog('indul (PHP ' . PHP_VERSION . ')');
+register_shutdown_function(function () { $e = error_get_last(); if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) elog('HIBA: ' . $e['message'] . ' (' . basename($e['file']) . ':' . $e['line'] . ')'); });
 require __DIR__ . '/ai-lib.php';
 if (!is_dir(DATA_DIR)) @mkdir(DATA_DIR, 0750, true);
 if (!is_file(DATA_DIR . '/.htaccess')) @file_put_contents(DATA_DIR . '/.htaccess', "Require all denied\nDeny from all\n");
 
 $raw = stream_get_contents(STDIN, 25 * 1024 * 1024);
-if (!$raw) exit(0);
+if (!$raw) { elog('üres bemenet'); exit(0); }
+@mkdir(DATA_DIR . '/inbox-raw', 0750, true);
+@file_put_contents(DATA_DIR . '/inbox-raw/' . date('ymd-His') . '-' . substr(md5($raw), 0, 6) . '.eml', $raw);   // nyers másolat, ha bármi elromlana
 
 // ---------- Egyszerű MIME-feldolgozó ----------
 function split_head_body(string $s): array {
@@ -80,7 +87,7 @@ $H = parse_headers($head);
 $from = hdr_decode($H['from'] ?? '');
 $fromEmail = preg_match('/[\w.+\-]+@[\w\-]+(\.[\w\-]+)+/', $from, $m) ? strtolower($m[0]) : '';
 // Saját magunknak küldött levelek (visszaigazolások) és automatikus válaszok kihagyása
-if ($fromEmail === 'rendeles@nagybanigastro.hu' || stripos($H['auto-submitted'] ?? '', 'auto-') === 0 || preg_match('/mailer-daemon|postmaster/i', $fromEmail)) exit(0);
+if ($fromEmail === 'rendeles@nagybanigastro.hu' || stripos($H['auto-submitted'] ?? '', 'auto-') === 0 || preg_match('/mailer-daemon|postmaster/i', $fromEmail)) { elog('kihagyva: ' . $fromEmail); exit(0); }
 
 $text = []; $html = []; $imgs = [];
 walk($raw, $text, $html, $imgs);
@@ -108,4 +115,5 @@ $item = [
 ];
 if (ai_key() !== '') inbox_parse($item); else $item['parseError'] = 'Az AI nincs bekapcsolva, a rendelést kézzel kell felvinni.';
 inbox_save($item);
+elog('mentve: ' . $id . ' (' . $fromEmail . ', ' . count($item['parsed']['items'] ?? []) . ' tétel' . ($item['parseError'] ? ', AI: ' . $item['parseError'] : '') . ')');
 exit(0);
