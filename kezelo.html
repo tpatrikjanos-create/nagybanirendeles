@@ -829,28 +829,52 @@ function orderFromItem(it){
   return {
     _id:it.id, company:p.company || "", email:p.email || it.fromEmail || "", deliveryDate:p.deliveryDate || "", arriveFrom:p.arriveFrom || "", payment:"",
     companySrc:p.companySrc || "", dateSrc:p.dateSrc || "",
-    lines:(p.items || []).map(x => ({ id:x.id || "", name:x.id ? x.name : (x.text || x.name), orig:x.text || "", src:x.src || "", variant:x.variant || "", qty:x.qty, unit:x.unit || "kg", note:x.note || "", learn:false })),
+    lines:(p.items || []).map(x => ({ id:x.id || "", name:x.id ? x.name : (x.text || x.name), orig:x.text || "", src:x.src || "", variant:x.variant || "", qty:x.qty, unit:x.unit || "kg", note:x.note || "", learn:false }))
+      .concat((p.unknown || []).map(u => ({ id:"", name:u.text, orig:u.text, src:"", variant:"", qty:u.qty || 1, unit:u.unit || "kg", note:u.note || "", learn:false }))),
     qs:(p.questions || []).map(q => ({ ...q }))
   };
 }
 /* --- forrás-kiemelés: a forrásrészleteket megjelöljük a levél szövegében --- */
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function markSources(text, srcs){
-  const found = [];
-  for(const [key, src] of srcs){
-    const s = String(src || "").trim(); if(s.length < 2) continue;
-    const tries = [s, s.split(/\s+/).slice(0, 4).join(" "), s.split(/\s+/).slice(0, 2).join(" ")].filter((x, i, a) => x.length > 2 && a.indexOf(x) === i);
-    for(const t of tries){
-      const re = new RegExp(reEsc(t).replace(/\s+/g, "\\s+"), "gi"); let m, hit = false;
-      while((m = re.exec(text))){ const a = m.index, b = a + m[0].length; if(!found.some(f => a < f[1] && b > f[0])){ found.push([a, b, key]); hit = true; break; } }
+/* Forrás keresése a szövegben: kis-/nagybetű, ékezet, írásjel és sortörés nem számít.
+   srcs: [[kulcs, [jelölt1, jelölt2, …]], …] – az első találó jelöltet jelöljük meg. */
+function foldTxt(s){
+  let o = "";
+  for(let i = 0; i < s.length; i++){
+    const c = s[i], b = c.normalize("NFD")[0] || c, l = b.toLowerCase();
+    o += /[a-z0-9]/.test(l) ? l : /\s/.test(c) ? " " : (c.toLowerCase().length === 1 ? c.toLowerCase() : c);
+  }
+  return o;
+}
+function findSpans(text, srcs){
+  const F = foldTxt(String(text || "")), found = [];
+  const rx = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for(const [key, cands] of srcs){
+    let hit = false;
+    for(const [ci, cand] of (cands || []).entries()){
+      const toks = foldTxt(String(cand || "")).replace(/([0-9])([a-z])/g, "$1 $2").replace(/([a-z])([0-9])/g, "$1 $2").split(/[^a-z0-9]+/).filter(Boolean);
+      if(!toks.length) continue;
+      const tries = [toks, toks.slice(0, 3), toks.slice(0, 2)];
+      if(toks[0].length >= 4 && ci > 0) tries.push(toks.slice(0, 1));
+      for(const t of tries){
+        if(!t.length || t.join("").length < 3) continue;
+        // egyetlen hosszú szó (terméknév) betűi között is lehet szóköz: "kígyóuborka" ↔ "kígyó uborka"
+        const body = t.length === 1 && ci > 0 && t[0].length >= 6 ? t[0].split("").map(rx).join("[^a-z0-9]?") : t.map(rx).join("[^a-z0-9]*");
+        const re = new RegExp("(?<![a-z0-9])" + body, "g"); let m;
+        while((m = re.exec(F))){ const a = m.index, b = a + m[0].length; if(!found.some(f => a < f[1] && b > f[0])){ found.push([a, b, key]); hit = true; break; } }
+        if(hit) break;
+      }
       if(hit) break;
     }
   }
-  found.sort((x, y) => x[0] - y[0]);
-  let out = "", pos = 0;
-  for(const [a, b, k] of found){ out += esc(text.slice(pos, a)) + `<mark data-src="${k}">${esc(text.slice(a, b))}</mark>`; pos = b; }
-  return out + esc(text.slice(pos));
+  return found.sort((x, y) => x[0] - y[0]);
 }
+function markText(text, srcs, attr, escf){
+  text = String(text || ""); let out = "", pos = 0;
+  for(const [a, b, k] of findSpans(text, srcs)){ out += escf(text.slice(pos, a)) + `<mark ${attr}="${k}">${escf(text.slice(a, b))}</mark>`; pos = b; }
+  return out + escf(text.slice(pos));
+}
+function markSources(text, srcs){ return markText(text, srcs, "data-src", esc); }
 function lineRow(l, i, locked){
   const p = l.id ? cat.products.find(x => x.id === l.id) : null;
   const units = p ? p.units : [...new Set([l.unit || "kg", ...(cat.units || ["kg","db"])])];
@@ -875,7 +899,8 @@ function renderInboxItem(){
   const p = it.parsed || {};
   const gq = o.qs.filter(q => q.item < 0);
   const note = String(p.note || "").split(/\n+/).map(s => s.replace(/^[-•*]\s*/, "").trim()).filter(Boolean);
-  const srcs = [["company", o.companySrc], ["date", o.dateSrc], ...o.lines.map((l, i) => ["l" + i, l.src])];
+  const srcs = [["company", [o.companySrc, o.company]], ["date", [o.dateSrc]],
+    ...o.lines.map((l, i) => { const p = l.id ? cat.products.find(x => x.id === l.id) : null; return ["l" + i, [l.src, l.orig, l.name, ...(p ? [p.name, ...(p.aliases || [])] : [])]]; })];
   const replies = (it.replies || []).map(r => `<div class="reply"><div class="mail-h"><b>Válasz</b> · ${esc(r.from || "")} · ${esc(new Date(r.date).toLocaleString("hu-HU"))}</div><div class="mail-body">${markSources(r.text || "", srcs)}</div></div>`).join("");
   const nq = o.qs.length;
   $("#ib-detail").innerHTML = `
@@ -983,6 +1008,7 @@ $("#ib-detail").addEventListener("mouseover", e => {
   const f = e.target.closest("[data-srcfor]"); if(f){ srcHighlight(f.dataset.srcfor); return; }
   const m = e.target.closest("mark[data-src]"); if(m){ srcHighlight(m.dataset.src); const li2 = m.dataset.src[0] === "l" && document.querySelector(`#o-lines li[data-line="${m.dataset.src.slice(1)}"]`); if(li2) li2.scrollIntoView({ block:"nearest", behavior:"smooth" }); }
 });
+$("#ib-detail").addEventListener("pointerdown", e => { const li = e.target.closest("#o-lines li[data-line]"); if(li && !e.target.closest("input,select,button")) srcHighlight("l" + li.dataset.line); });
 $("#ib-detail").addEventListener("focusin", e => { const li = e.target.closest("#o-lines li[data-line]"); if(li) srcHighlight("l" + li.dataset.line); });
 $("#ib-detail").addEventListener("input", e => {
   const t = e.target; syncOrder();

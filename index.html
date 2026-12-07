@@ -1782,24 +1782,10 @@ function openAI(mode){
 
 /* ---------- Megjelenítés ---------- */
 const normTxt = s => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
-/* A tétel forrását megkeressük a vevő üzeneteiben (kiemeléshez) */
-function srcSpans(text){
-  const t = String(text || ""), low = t.toLowerCase(), marks = [];
-  ai.items.forEach((it, k) => {
-    const s = normTxt(it.src); if(s.length < 2) return;
-    let at = low.indexOf(s);
-    if(at < 0){ const head = s.slice(0, Math.min(18, s.length)); at = head.length > 4 ? low.indexOf(head) : -1; if(at >= 0) marks.push([at, at + head.length, k]); return; }
-    marks.push([at, at + s.length, k]);
-  });
-  marks.sort((a, b) => a[0] - b[0]);
-  let out = "", pos = 0;
-  for(const [a, b, k] of marks){ if(a < pos) continue; out += esc(t.slice(pos, a)) + `<mark data-k="${k}">${esc(t.slice(a, b))}</mark>`; pos = b; }
-  return (out + esc(t.slice(pos))).replace(/\n/g, "<br>");
-}
 function renderChat(){
   $("#ai-msgs").innerHTML = ai.msgs.filter(m => !m.hidden).map(m => {
     if(m.meta) return `<div class="bub meta">${esc(m.text.replace(/^Pontosítás:\s*/, ""))}</div>`;
-    const body = m.role === "user" ? srcSpans(m.text) : esc(m.view || m.text || "").replace(/\n/g, "<br>");
+    const body = esc(m.view || m.text || "").replace(/\n/g, "<br>");
     return `<div class="bub ${m.role === "user" ? "me" : "bot"}">${m.img ? `<img src="${m.img}" alt="Feltöltött fotó">` : ""}${body}</div>`;
   }).join("") + (ai.busy ? `<div class="bub bot typing"><i></i><i></i><i></i></div>` : "");
   const box = $("#ai-msgs"); box.scrollTop = box.scrollHeight;
@@ -1821,10 +1807,9 @@ function renderAIItems(){
     const units = p ? p.units : [...new Set([it.unit || "kg", "kg", "db"])];
     const unitSel = `<select data-ai-unit="${i}" aria-label="Egység">${units.map(u => `<option ${u === it.unit ? "selected" : ""}>${esc(u)}</option>`).join("")}</select>`;
     const sub = [it.variant, it.note].filter(Boolean).map(esc).join(" · ");
-    const src = it.src && normTxt(it.src) !== normTxt(p ? p.name : it.text) ? `<small class="src">${ai.mode === "photo" ? "A képen: " : "Ön: "}„${esc(it.src)}”</small>` : "";
     return `<li class="${unsure ? "q" : ""} ${p ? "" : "unk"}" data-row="${i}">
       <span class="dot"></span>
-      <span class="nm">${esc(p ? p.name : it.text)}${sub ? `<small>${sub}</small>` : ""}${!p ? `<small>Nincs a listában – egyedi kérésként kerül a kosárba</small>` : ""}${src}
+      <span class="nm">${esc(p ? p.name : it.text)}${sub ? `<small>${sub}</small>` : ""}${!p ? `<small>Nincs a listában – egyedi kérésként kerül a kosárba</small>` : ""}
         ${unsure ? `<button type="button" class="askq" data-ask="${i}">${esc(qs[0].text)}</button>` : ""}</span>
       <input type="number" inputmode="decimal" min="0" step="0.5" value="${it.qty}" data-ai-qty="${i}" aria-label="Mennyiség">${unitSel}
       <button type="button" class="rm" data-ai-rm="${i}" aria-label="Törlés">×</button></li>`;
@@ -1835,17 +1820,6 @@ function renderAIItems(){
   b.textContent = nq ? `Még ${nq} kérdés – válaszoljon` : `Kosárba teszem (${n} tétel)`;
   b.classList.toggle("pulse", ai.confirmed && !nq);
 }
-/* Forrás kiemelése: a tétel sorára állva / koppintva a vevő üzenetében is kijelölődik */
-function highlight(k){
-  ai.hl = k;
-  $$("#ai-msgs mark").forEach(m => m.classList.toggle("on", +m.dataset.k === k));
-  $$("#ai-list li").forEach(li => li.classList.toggle("hl", +li.dataset.row === k));
-  const m = k >= 0 ? $(`#ai-msgs mark[data-k="${k}"]`) : null;
-  if(m){ const box = $("#ai-msgs"); const r = m.offsetTop - box.clientHeight / 2; box.scrollTo({ top:r, behavior:"smooth" }); }
-}
-$("#ai-list").addEventListener("mouseover", e => { const li = e.target.closest("[data-row]"); if(li && +li.dataset.row !== ai.hl) highlight(+li.dataset.row); });
-$("#ai-list").addEventListener("mouseleave", () => highlight(-1));
-$("#ai-msgs").addEventListener("mouseover", e => { const m = e.target.closest("mark[data-k]"); if(m) highlight(+m.dataset.k); });
 $("#ai-list").addEventListener("change", e => {
   const t = e.target;
   if(t.dataset.aiUnit !== undefined){ const it = ai.items[+t.dataset.aiUnit]; it.unit = t.value; ai.qs = ai.qs.filter(q => !(q.item === +t.dataset.aiUnit && q.field === "unit")); }
@@ -1855,7 +1829,6 @@ $("#ai-list").addEventListener("change", e => {
 $("#ai-list").addEventListener("click", e => {
   const a = e.target.closest("[data-ai-rm]"); if(a){ removeItem(+a.dataset.aiRm); return; }
   const q = e.target.closest("[data-ask]"); if(q){ openQ(ai.qs.findIndex(x => x.item === +q.dataset.ask)); return; }
-  const li = e.target.closest("[data-row]"); if(li && !e.target.closest("input,select")) highlight(+li.dataset.row);
 });
 function removeItem(i){
   ai.items.splice(i, 1);
@@ -1869,7 +1842,7 @@ function openQ(i = 0){
   ai.qi = Math.max(0, Math.min(i, ai.qs.length - 1));
   const q = ai.qs[ai.qi], it = q.item >= 0 ? ai.items[q.item] : null, p = it && it.id ? byId[it.id] : null;
   $("#ai-q-n").textContent = `Pontosítás ${ai.qi + 1} / ${ai.qs.length}`;
-  $("#ai-q-item").innerHTML = it ? `${esc(p ? p.name : it.text)} <span>${fmtQty(it.qty)} ${esc(it.unit)}</span>${it.src ? `<small>„${esc(it.src)}”</small>` : ""}` : "";
+  $("#ai-q-item").innerHTML = it ? `${esc(p ? p.name : it.text)} <span>${fmtQty(it.qty)} ${esc(it.unit)}</span>` : "";
   $("#ai-q-item").hidden = !it;
   $("#ai-q-t").textContent = q.text;
   const opts = q.kind === "yesno" && !(q.options || []).length ? [{ label:"Igen", value:"igen" }, { label:"Nem", value:"nem" }] : (q.options || []);

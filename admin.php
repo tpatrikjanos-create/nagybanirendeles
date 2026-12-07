@@ -371,6 +371,8 @@ case 'inbox_list':
 
 case 'inbox_get':
     $it = inbox_load((string)($in['id'] ?? '')); if (!$it) fail(404, 'Nem található.');
+    // a frissítés előtt érkezett rendeléseket egyszer újra kiolvassuk (forrásrészletek, kérdések)
+    if (($it['status'] ?? '') === 'new' && is_array($it['parsed'] ?? null) && !array_key_exists('questions', $it['parsed']) && !empty($cfg['anthropic'])) { inbox_parse($it); inbox_save($it); }
     out(200, ['ok' => true, 'item' => $it]);
 
 case 'inbox_file':
