@@ -216,7 +216,7 @@ function pl_send(array $o): bool {
         . '<div style="font-size:16px;font-weight:700;color:' . M_INK . '">' . m_h(m_day($o['deliveryDate'], true)) . '</div>'
         . '<div style="font-size:15px;font-weight:700;color:' . (!empty($o['hasKey']) ? '#d9412c' : M_MUTED) . ';margin-top:2px">' . m_h(m_arrive($o)) . ' · ' . count($o['items']) . ' tétel</div></td></tr></table>'
         . '<div style="margin-top:18px;padding:14px 16px;border-radius:18px;background:#f3f6f1;border:1px solid #e2e8dc">'
-        . '<div style="font-size:15px;font-weight:800;color:' . M_INK . '">📎 ' . m_h($fn) . '</div>'
+        . '<div style="font-size:15px;font-weight:800;color:' . M_INK . '">Csatolva: ' . m_h($fn) . '</div>'
         . '<div style="font-size:13.5px;color:' . M_MUTED . ';margin-top:3px">' . $kb . ' KB · csatolva a levélhez – nyisd meg, és nyomtasd ki</div></div>';
     $html = m_wrap(pl_subject($o) . ' – nyomtatható szedéslista csatolva', m_header(m_pill('SZEDÉSLISTA', M_GREEN, '#ffffff'))
         . m_card($big, '24px')
