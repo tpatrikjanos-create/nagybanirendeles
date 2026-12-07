@@ -1781,6 +1781,7 @@ async function aiSend(text){
   if(ai.speak) say(d.reply, () => { if(ai.mode === "voice" && openSheet === $("#chatSheet") && !ai.confirmed) startListening(); });
 }
 function applyAI(d){
+  if(d.keep) return;   // csak szöveges válasz jött: a felismert tételek maradnak
   ai.items = (d.items || []).filter(it => byId[it.id]).map(it => ({ id:it.id, variant:it.variant || "", qty:it.qty, unit:it.unit, note:it.note || "" }));
   ai.unknown = (d.unknown || []).map(u => ({ text:u.text, qty:u.qty || 1, unit:u.unit || "kg", note:u.note || "" }));
   ai.confirmed = !!d.confirmed;

@@ -107,8 +107,9 @@ function ai_call(string $system, array $messages, int $maxTokens = 2000): array 
     $key = ai_key();
     if ($key === '') return ['ok' => false, 'error' => 'Az AI még nincs bekapcsolva (hiányzik az API-kulcs).'];
     $body = json_encode([
-        'model' => AI_MODEL, 'max_tokens' => $maxTokens, 'system' => $system, 'messages' => $messages,
-        'tools' => [ai_tool()], 'tool_choice' => ['type' => 'tool', 'name' => 'rendeles'],
+        'model' => AI_MODEL, 'max_tokens' => $maxTokens, 'messages' => $messages,
+        'system' => $system . "\n\nFONTOS: minden válaszodat KIZÁRÓLAG a 'rendeles' eszköz meghívásával add meg, sima szöveget ne írj.",
+        'tools' => [ai_tool()], 'tool_choice' => ['type' => 'auto'],
     ], JSON_UNESCAPED_UNICODE);
     $headers = ['Content-Type: application/json', 'x-api-key: ' . $key, 'anthropic-version: 2023-06-01'];
     $url = defined('AI_URL') ? AI_URL : 'https://api.anthropic.com/v1/messages';
@@ -133,9 +134,14 @@ function ai_call(string $system, array $messages, int $maxTokens = 2000): array 
         error_log('ai_call: ' . $code . ' ' . substr((string)$res, 0, 300));
         return ['ok' => false, 'error' => 'Az AI most nem érhető el (HTTP ' . $code . ').' . (($d['error']['message'] ?? '') ? ' (' . $d['error']['message'] . ')' : '')];
     }
+    $text = '';
     foreach ((array)($d['content'] ?? []) as $c) {
         if (($c['type'] ?? '') === 'tool_use') return ['ok' => true, 'data' => (array)$c['input']];
+        if (($c['type'] ?? '') === 'text') $text .= $c['text'];
     }
+    // Ha mégis szöveggel válaszolt: JSON-t keresünk benne, különben a szöveg a válasz, a tételek maradnak
+    if (preg_match('/\{.*\}/s', $text, $m) && is_array($j = json_decode($m[0], true)) && isset($j['items'])) return ['ok' => true, 'data' => $j];
+    if (trim($text) !== '') return ['ok' => true, 'data' => ['reply' => trim($text), 'keep' => true]];
     return ['ok' => false, 'error' => 'Az AI nem adott értelmezhető választ.'];
 }
 
@@ -168,6 +174,7 @@ function ai_clean_items(array $data): array {
     $time = (string)($data['arrive_from'] ?? ''); if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) $time = '';
     $email = trim((string)($data['email'] ?? '')); if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $email = '';
     return [
+        'keep' => !empty($data['keep']),
         'reply' => mb_substr(trim((string)($data['reply'] ?? '')), 0, 2000), 'items' => $items, 'unknown' => $unknown,
         'company' => mb_substr(trim((string)($data['company'] ?? '')), 0, 150), 'email' => $email,
         'deliveryDate' => $date, 'arriveFrom' => $time, 'confirmed' => !empty($data['confirmed']),
