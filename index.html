@@ -556,6 +556,13 @@ body.lock .fab,body.s3 .fab{opacity:0;pointer-events:none}
 #ai-mic.on{background:var(--tomato);border-color:var(--tomato);color:#fff;animation:aipulse 1.2s infinite}
 
 
+/* Kulcsunk van */
+.keytg{display:flex;align-items:center;gap:12px;margin:2px 0 12px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.7);border:1px solid var(--line);cursor:pointer}
+.keytg input{width:22px;height:22px;flex:none;accent-color:var(--green-d)}
+.keytg b{display:block;font-size:15px}
+.keytg small{display:block;font-size:12.5px;color:var(--ink-2);font-weight:600}
+.keytg:has(input:checked){border-color:var(--green);background:var(--mint)}
+.wheels.off,.presets.off{opacity:.35;pointer-events:none;filter:grayscale(1)}
 /* ===== AI v16: tételes lista, kérdések egyenként, forrás-kiemelés ===== */
 .bub mark{background:rgba(245,194,44,.28);color:inherit;border-radius:5px;padding:0 2px;transition:background .2s,box-shadow .2s}
 .bub.me mark{background:rgba(255,255,255,.18)}
@@ -702,6 +709,7 @@ body.lock .fab,body.s3 .fab{opacity:0;pointer-events:none}
 
         <div class="card pane">
           <h2>Mikortól érkezhet az áru?</h2>
+          <label class="keytg"><input type="checkbox" id="has-key"><span><b>Kulcsunk van</b><small>Bármikor hozhatják, nem kell időpont</small></span></label>
           <p class="time-out" id="time-out">Válasszon egy gyakori időpontot, vagy állítsa be pontosan.</p>
           <div class="grid4 presets" id="presets"></div>
           <div class="wheels untouched" id="wheels">
@@ -970,7 +978,7 @@ const ALL_UNITS = () => CATALOG.units || ["kg","db","zsák","doboz","csomag","cs
 /* =========================================================
    5. ÁLLAPOT, SEGÉDEK
    ========================================================= */
-const state = { step:1, q:"", cart:{}, last:null, pay:"", source:"", date:"", hour:"", minute:"", timeTouched:false, tsToken:"" };
+const state = { step:1, q:"", cart:{}, last:null, pay:"", source:"", hasKey:false, date:"", hour:"", minute:"", timeTouched:false, tsToken:"" };
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1277,7 +1285,7 @@ function fillSheet(s){
     : p.cleaned ? `${p.cat} · legkorábban ${fmtShort(addDaysISOSkipSun(bpNow().iso, bpNow().h < CUTOFF_HOUR ? 1 : 2))}` : p.cat;
   $("#p-custom").hidden = !s.custom;
   $("#p-cname").value = s.name || ""; $("#p-cname").classList.remove("bad");
-  sheet.units = p ? p.units : ALL_UNITS();
+  sheet.units = p ? p.units : ALL_UNITS().filter(u => !/^vödör/.test(u));   // vödör csak savanyúságnál
   if(!sheet.units.includes(sheet.unit)) sheet.unit = sheet.units[0];
   renderUnits();
   $("#p-var").hidden = !(p && p.variants);
@@ -1439,6 +1447,16 @@ function touchTime(){
   $$("#presets button").forEach(b => b.classList.toggle("on", b.dataset.p === `${state.hour}:${state.minute}`));
 }
 
+/* "Kulcsunk van": az időpont nem kell; a böngésző megjegyzi */
+function setKey(on){
+  state.hasKey = !!on; $("#has-key").checked = state.hasKey; store.set("nb_haskey", state.hasKey);
+  $("#wheels").classList.toggle("off", state.hasKey); $("#presets").classList.toggle("off", state.hasKey);
+  if(state.hasKey){ $("#wheels").classList.remove("bad"); $("#err-time").textContent = ""; $("#time-out").innerHTML = "Érkezés: <b>bármikor</b> – van kulcsunk"; }
+  else if(state.timeTouched) touchTime(); else $("#time-out").textContent = "Válasszon egy gyakori időpontot, vagy állítsa be pontosan.";
+}
+$("#has-key").addEventListener("change", e => setKey(e.target.checked));
+setTimeout(() => { if(store.get("nb_haskey", false)) setKey(true); }, 0);
+
 /* Cloudflare Turnstile (csak ha be van állítva) */
 function initTurnstile(){
   if(!TURNSTILE_SITEKEY || initTurnstile.done) return;
@@ -1463,7 +1481,7 @@ function validate(){
   if(!v.company){ $("#err-company").textContent = "Adja meg a cég nevét."; $("#company").classList.add("bad"); errs.push("#company"); }
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email)){ $("#err-email").textContent = "Adjon meg érvényes e-mail címet, pl. nev@ceg.hu"; $("#email").classList.add("bad"); errs.push("#email"); }
   if(!state.date || !dayAllowed(state.date)){ $("#err-date").textContent = "Válassza ki, melyik napra kéri a szállítást."; $("#days").classList.add("bad"); errs.push("#days"); }
-  if(!state.timeTouched){ $("#err-time").textContent = "Válassza ki, hány órától érkezhet az áru."; $("#wheels").classList.add("bad"); errs.push("#presets"); }
+  if(!state.timeTouched && !state.hasKey){ $("#err-time").textContent = "Válassza ki, hány órától érkezhet az áru."; $("#wheels").classList.add("bad"); errs.push("#presets"); }
   if(!cartIds().length){ $("#err-cart").textContent = "A szállítólevél üres."; errs.push("#err-cart"); }
   if(TURNSTILE_SITEKEY && !state.tsToken){ toast("Várjon egy pillanatot, amíg az ellenőrzés lefut.", true); errs.push("#ts"); }
   if(errs.length){ $(errs[0]).scrollIntoView({behavior:"smooth", block:"center"}); return null; }
@@ -1498,7 +1516,7 @@ async function submit(){
   sending = true;
   const go = $("#bar-go"); go.disabled = true; go.textContent = "Küldés…";
   const order = {
-    company:v.company, email:v.email, deliveryDate:state.date, arriveFrom:`${state.hour}:${state.minute}`, payment:state.pay, source:state.source || "web",
+    company:v.company, email:v.email, deliveryDate:state.date, arriveFrom:state.hasKey ? "" : `${state.hour}:${state.minute}`, hasKey:state.hasKey, payment:state.pay, source:state.source || "web",
     items: lineKeys().map(k => { const l = state.cart[k], p = lineProduct(l);
       return { name:lineName(l), product:p ? p.name : l.name, variant:l.variant || "", category:p ? p.cat : "Egyéb",
                qty:l.qty, unit:l.unit, note:l.note || "", cleaned:lineCleaned(l), custom:!!l.custom }; }),
@@ -1534,7 +1552,7 @@ async function submit(){
 function done(o, mailed){
   $("#ok-company").textContent = o.company;
   $("#ok-date").textContent = fmtDate(o.deliveryDate);
-  $("#ok-time").textContent = `${o.arriveFrom} órától`;
+  $("#ok-time").textContent = o.hasKey ? "Kulcs van – bármikor" : `${o.arriveFrom} órától`;
   $("#ok-count").textContent = `${o.items.length} tétel`;
   $("#ok-email").textContent = o.email;
   $("#ok-pay-row").hidden = !o.payment; $("#ok-pay").textContent = o.payment ? payLabel(o.payment) : "";
@@ -1804,7 +1822,7 @@ function renderAIItems(){
   $("#ai-list").innerHTML = ai.items.map((it, i) => {
     const p = it.id ? byId[it.id] : null;
     const qs = openQs(i), unsure = qs.length > 0;
-    const units = p ? p.units : [...new Set([it.unit || "kg", "kg", "db"])];
+    const units = p ? p.units : [...new Set([it.unit || "kg", "kg", "db", "doboz", "csomó", "köteg", "csomag", "zsák"])].filter(u => !/^vödör/.test(u));
     const unitSel = `<select data-ai-unit="${i}" aria-label="Egység">${units.map(u => `<option ${u === it.unit ? "selected" : ""}>${esc(u)}</option>`).join("")}</select>`;
     const sub = [it.variant, it.note].filter(Boolean).map(esc).join(" · ");
     return `<li class="${unsure ? "q" : ""} ${p ? "" : "unk"}" data-row="${i}">

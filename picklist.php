@@ -1,6 +1,6 @@
 <?php
 /**
- * Nagybani Gastro – szedéslista PDF (tollal pipálható) és kiküldése a rendeles@ címre.
+ * Nagybani Gastro – szedéslista PDF (tollal pipálható) és kiküldése az info@ címre.
  * Minden tételnél: Kiszedve · Hiány · Pótolva · Ellenőrizve rublika + "Mért / küldött ___ kg".
  * Hiány = a tétel hiányzik, a rendelés addig nem rakodható, amíg pótolva nincs.
  * A végén: kiküldött rekeszek és ládák száma, Rakodható rublika. A QR-kód a digitális szedést nyitja.
@@ -100,7 +100,9 @@ function pl_build(array $o): string {
     $pdf->Cell(120, 10, $name);
     $y = 38; $x = $X + 6;
     $x += $pdf->pill($x, $y, 'Szállítás: ' . m_day($o['deliveryDate']), '#2f8a3c', '#ffffff', 9.5, 7.4) + 2;
-    $x += $pdf->pill($x, $y, 'Érkezés: ' . $o['arriveFrom'] . '-tól', '#f5c22c', '#3d2e00', 9.5, 7.4) + 2;
+    $x += !empty($o['hasKey'])
+        ? $pdf->pill($x, $y, 'KULCS VAN – bármikor', '#d9412c', '#ffffff', 9.5, 7.4) + 2
+        : $pdf->pill($x, $y, 'Érkezés: ' . $o['arriveFrom'] . '-tól', '#f5c22c', '#3d2e00', 9.5, 7.4) + 2;
     $x += $pdf->pill($x, $y, count($items) . ' tétel', '#e8f2e4', '#256f30', 9.5, 7.4) + 2;
     $y2 = 48; $x = $X + 6;
     if (!empty($o['payment'])) $x += $pdf->pill($x, $y2, 'Fizetés: ' . ($PAY[$o['payment']] ?? $o['payment']), '#f1f4ee', '#56614f', 8.5) + 2;
@@ -201,28 +203,34 @@ function pl_filename(array $o): string {
     $c = preg_replace('/[^A-Za-z0-9]+/', '-', iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', (string)$o['company']) ?: 'konyha');
     return 'szedeslista-' . $o['orderNo'] . '-' . trim($c, '-') . '-' . $o['deliveryDate'] . '.pdf';
 }
-/** A szedéslista kiküldése PDF-ben. */
+/** A szedéslista kiküldése PDF-ben (az info@ címre). */
 function pl_send(array $o): bool {
     if (PICKLIST_EMAIL === '') return false;
     $pdf = pl_build($o);
-    $url = m_site() . 'kezelo.html#szedes/' . rawurlencode($o['orderNo']);
-    $top = '<div style="font-size:12.5px;font-weight:800;color:#a9d79b">SZEDÉSLISTA · ' . m_h($o['orderNo']) . '</div>'
-        . '<div style="font-size:28px;line-height:1.1;font-weight:800;letter-spacing:-.5px;color:#ffffff;margin:6px 0 12px">' . m_h($o['company']) . '</div>'
-        . '<div style="font-size:15px;font-weight:700;color:#d9e6d2">' . m_h(m_day($o['deliveryDate'], true)) . ' · ' . m_h($o['arriveFrom']) . '-tól · ' . count($o['items']) . ' tétel</div>'
-        . '<div style="margin-top:16px">' . m_button($url, 'Digitális szedés megnyitása') . '</div>';
-    $html = m_wrap(pl_subject($o), m_header(m_pill('SZEDÉSLISTA', M_GREEN, '#ffffff'))
-        . m_card($top, '22px', 'background:#17210f;border-color:#17210f;')
-        . m_card('<div style="font-size:14.5px;line-height:1.55;color:' . M_INK . '">A nyomtatható szedéslista csatolva (PDF). Tollal pipálható, vagy szedhető telefonon is a fenti gombbal / a lapon lévő QR-kóddal.</div>'),
+    $fn = pl_filename($o);
+    $kb = max(1, (int)round(strlen($pdf) / 1024));
+    $big = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>'
+        . '<td width="92" style="vertical-align:top;padding-right:16px"><div style="width:76px;height:96px;border-radius:14px;background:#d9412c;color:#ffffff;text-align:center;font-size:22px;font-weight:800;line-height:96px;letter-spacing:.5px">PDF</div></td>'
+        . '<td style="vertical-align:top"><div style="font-size:12.5px;font-weight:800;color:' . M_GREEN . '">SZEDÉSLISTA · ' . m_h($o['orderNo']) . '</div>'
+        . '<div style="font-size:30px;line-height:1.08;font-weight:800;letter-spacing:-.6px;color:' . M_INK . ';margin:4px 0 8px">' . m_h($o['company']) . '</div>'
+        . '<div style="font-size:16px;font-weight:700;color:' . M_INK . '">' . m_h(m_day($o['deliveryDate'], true)) . '</div>'
+        . '<div style="font-size:15px;font-weight:700;color:' . (!empty($o['hasKey']) ? '#d9412c' : M_MUTED) . ';margin-top:2px">' . m_h(m_arrive($o)) . ' · ' . count($o['items']) . ' tétel</div></td></tr></table>'
+        . '<div style="margin-top:18px;padding:14px 16px;border-radius:18px;background:#f3f6f1;border:1px solid #e2e8dc">'
+        . '<div style="font-size:15px;font-weight:800;color:' . M_INK . '">📎 ' . m_h($fn) . '</div>'
+        . '<div style="font-size:13.5px;color:' . M_MUTED . ';margin-top:3px">' . $kb . ' KB · csatolva a levélhez – nyisd meg, és nyomtasd ki</div></div>';
+    $html = m_wrap(pl_subject($o) . ' – nyomtatható szedéslista csatolva', m_header(m_pill('SZEDÉSLISTA', M_GREEN, '#ffffff'))
+        . m_card($big, '24px')
+        . m_card('<div style="font-size:14px;line-height:1.55;color:' . M_MUTED . '">Tételenként: Kiszedve · Hiány · Pótolva · Ellenőrizve, mellette a mért / küldött mennyiség. A végén a kiküldött rekeszek és ládák száma. Hiány esetén a rendelés addig nem mehet fel az autóra, amíg pótolva nincs.</div>', '16px 22px'),
         'Automatikus levél a rendelési rendszerből.');
-    $text = pl_subject($o) . "\n\nA nyomtatható szedéslista csatolva (PDF).\nDigitális szedés: $url\n" . m_items_text($o['items'], '[ ] ');
-    return m_send(PICKLIST_EMAIL, pl_subject($o), $text, $html, FROM_EMAIL, m_imgs(false), [pl_filename($o) => $pdf]);
+    $text = pl_subject($o) . "\n\nA nyomtatható szedéslista csatolva: $fn\n" . m_items_text($o['items'], '[ ] ');
+    return m_send(PICKLIST_EMAIL, pl_subject($o), $text, $html, FROM_EMAIL, m_imgs(false), [$fn => $pdf]);
 }
 function pl_send_cancel(array $o): bool {
     if (PICKLIST_EMAIL === '') return false;
     $subj = 'SZEDÉSLISTA TÖRÖLVE – ' . $o['company'] . ' – ' . str_replace('-', '.', $o['deliveryDate']) . '.';
     $html = m_wrap($subj, m_header(m_pill('TÖRÖLVE', '#d9412c', '#ffffff'))
         . m_card('<div style="font-size:22px;font-weight:800;color:' . M_INK . '">' . m_h($o['company']) . ' – ' . m_h($o['orderNo']) . '</div>'
-        . '<div style="font-size:14.5px;line-height:1.5;color:' . M_MUTED . ';margin-top:6px">Ezt a rendelést törölték. A ' . m_h(m_day($o['deliveryDate'], true)) . ' szállításra kinyomtatott szedéslistáját ne szedjétek ki.</div>'),
+        . '<div style="font-size:14.5px;line-height:1.5;color:' . M_MUTED . ';margin-top:6px">Ezt a rendelést törölték. A(z) ' . m_h(m_day($o['deliveryDate'], true)) . ' szállításra kinyomtatott szedéslistáját ne szedjétek ki.</div>'),
         'Automatikus levél a rendelési rendszerből.');
     return m_send(PICKLIST_EMAIL, $subj, "$subj\n\nEzt a rendelést törölték, a szedéslistáját ne szedjétek ki.\n", $html, FROM_EMAIL, m_imgs(false));
 }

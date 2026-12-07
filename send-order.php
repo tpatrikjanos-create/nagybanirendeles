@@ -112,12 +112,14 @@ $company = trim((string)($data['company'] ?? ''));
 $email   = trim((string)($data['email'] ?? ''));
 $date    = (string)($data['deliveryDate'] ?? '');
 $time    = (string)($data['arriveFrom'] ?? '');
+$hasKey  = !empty($data['hasKey']);          // "kulcsunk van": bármikor hozhatjuk, időpont nem kell
+if ($hasKey && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) $time = '';
 $items   = $data['items'] ?? [];
 
 if ($company === '' || mb_strlen($company) > 150 || preg_match('/[\r\n]/', $company)) fail(422, 'Adja meg a cég nevét.', 'company');
 if (!($INTERNAL && $email === '') && (!filter_var($email, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $email))) fail(422, 'Hibás e-mail cím.', 'email');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date))               fail(422, 'Hibás dátum.', 'date');
-if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time))                              fail(422, 'Hibás időpont.', 'time');
+if (!$hasKey && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time))                  fail(422, 'Hibás időpont.', 'time');
 if (!is_array($items) || !$items || count($items) > MAX_ITEMS)                      fail(422, 'Hibás tétellista.', 'cart');
 $PAY = ['kártya' => 'Kártya', 'készpénz' => 'Készpénz', 'átutalás' => 'Átutalás'];
 $payment = (string)($data['payment'] ?? '');
@@ -170,7 +172,7 @@ if ($cf && flock($cf, LOCK_EX)) {
 // ---- Napló (biztonsági másolat a Firebase mellé) ----
 @file_put_contents(DATA_DIR . '/orders.jsonl', json_encode([
     'orderNo' => $orderNo, 'at' => date('c'), 'company' => $company, 'email' => $email,
-    'deliveryDate' => $date, 'arriveFrom' => $time, 'payment' => $payment, 'source' => $source,
+    'deliveryDate' => $date, 'arriveFrom' => $time, 'hasKey' => $hasKey, 'payment' => $payment, 'source' => $source,
     'items' => $clean, 'ip' => hash('sha256', $ip),
 ], JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND | LOCK_EX);
 
@@ -183,6 +185,8 @@ $dateLong  = m_day($date, true);
 $dateShort = m_day($date);
 $placedAt  = m_day(date('Y-m-d')) . ' ' . date('H:i');
 $payLabel  = $payment !== '' ? $PAY[$payment] : '';
+$arrive    = m_arrive(['hasKey' => $hasKey, 'arriveFrom' => $time]);          // "07:00 órától" / "Kulcs van – bármikor hozhatjuk"
+$arriveS   = m_arrive(['hasKey' => $hasKey, 'arriveFrom' => $time], false);
 $SOURCE = ['web' => 'Webes rendelés', 'email' => 'E-mailes rendelés', 'photo' => 'Fotóról kiolvasott rendelés',
            'chat' => 'AI-csevegős rendelés', 'voice' => 'Szóban leadott rendelés', 'admin' => 'Admin rögzítette'];
 $groups = [];
@@ -199,14 +203,14 @@ $heroInner = '<div style="font-size:15px;color:' . M_MUTED . '">Kedves Partnerü
   . '<div style="margin-top:14px">' . m_truck(200) . '</div>';
 $summary = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:-5px">'
   . '<tr>' . m_cell('Konyha', m_h($company)) . m_cell('Rendelésszám', m_h($orderNo)) . '</tr>'
-  . '<tr>' . m_cell('Szállítás napja', m_h($dateLong), M_GREEN, '#ffffff') . m_cell('Érkezés az áruval', m_h($time) . ' órától', '#fde9b0', '#5c4300') . '</tr>'
+  . '<tr>' . m_cell('Szállítás napja', m_h($dateLong), M_GREEN, '#ffffff') . m_cell('Érkezés az áruval', m_h($arrive), '#fde9b0', '#5c4300') . '</tr>'
   . '<tr>' . m_cell('Fizetés', $payLabel !== '' ? m_h($payLabel) : '<span style="font-weight:600;color:' . M_MUTED . '">Nem adta meg</span>') . m_cell('Leadva', m_h($placedAt)) . '</tr></table>';
 $tips = m_h2('Jó tudni') . '<table role="presentation" cellspacing="0" cellpadding="0" style="font-size:14px;line-height:1.5;color:' . M_MUTED . ';margin-top:8px">'
   . $tick('Módosítás vagy kérdés esetén válaszoljon erre a levélre, vagy hívja a <a href="tel:+36707729373" style="color:' . M_GREEN_D . ';font-weight:800;text-decoration:none">' . PHONE . '</a> számot.')
   . ($cleanedCount ? $tick('A tisztított, konyhakész árut 13:00-ig leadva másnapra, utána holnaputánra tudjuk szállítani.') : '')
   . ($customCount ? $tick('A listában nem szereplő tételekkel kapcsolatban hamarosan keressük.') : '')
   . $tick('Vasárnap nem szállítunk.') . '</table>';
-$html = m_wrap("Rendelés rögzítve: $company, $dateShort, $time órától. Rendelésszám: $orderNo",
+$html = m_wrap("Rendelés rögzítve: $company, $dateShort, $arrive. Rendelésszám: $orderNo",
     m_header(m_pill(m_h($orderNo), M_MINT, M_GREEN_D))
   . m_card($heroInner, '24px')
   . m_card($summary, '17px')
@@ -215,7 +219,7 @@ $html = m_wrap("Rendelés rögzítve: $company, $dateShort, $time órától. Ren
   . m_card(m_sign()),
   'Ezt a levelet azért kapta, mert rendelést adott le a Nagybani Gastro ' . ($INTERNAL ? 'címére.' : 'rendelési felületén.'));
 $text = "Kedves Partnerünk!\n\n" . ($INTERNAL ? 'Rendelését elfogadtuk – érkezünk!' : 'A megrendelését rögzítettük! Köszönjük!') . "\n\n"
-      . "Rendelésszám: $orderNo\nKonyha: $company\nSzállítás napja: $dateLong\nÉrkezés az áruval: $time órától\n"
+      . "Rendelésszám: $orderNo\nKonyha: $company\nSzállítás napja: $dateLong\nÉrkezés az áruval: $arrive\n"
       . 'Fizetés: ' . ($payLabel !== '' ? $payLabel : 'nem adta meg') . "\nLeadva: $placedAt\n\nRendelt tételek:\n" . m_items_text($clean)
       . "\nMódosítás vagy kérdés esetén válaszoljon erre a levélre, vagy hívja a " . PHONE . " számot.\nVasárnap nem szállítunk.\n\nÜdvözlettel,\nNagybani Gastro Zrt.\n";
 
@@ -228,24 +232,24 @@ $topInner = '<div style="font-size:12.5px;font-weight:800;color:#a9d79b">' . m_h
   . '<div style="font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.6px;color:#ffffff;margin:6px 0 14px">' . m_h($company) . '</div>'
   . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:-4px"><tr>'
   . '<td style="padding:4px"><div style="background:' . M_GREEN . ';border-radius:16px;padding:10px 12px"><div style="font-size:11.5px;font-weight:800;color:#d9f0d2">Szállítás</div><div style="font-size:17px;font-weight:800;color:#fff;margin-top:2px">' . m_h($dateShort) . '</div></div></td>'
-  . '<td style="padding:4px"><div style="background:#f5c22c;border-radius:16px;padding:10px 12px"><div style="font-size:11.5px;font-weight:800;color:#5c4300">Érkezés</div><div style="font-size:17px;font-weight:800;color:#17210f;margin-top:2px">' . m_h($time) . ' órától</div></div></td>'
+  . '<td style="padding:4px"><div style="background:#f5c22c;border-radius:16px;padding:10px 12px"><div style="font-size:11.5px;font-weight:800;color:#5c4300">Érkezés</div><div style="font-size:17px;font-weight:800;color:#17210f;margin-top:2px">' . m_h($arriveS) . '</div></div></td>'
   . '<td style="padding:4px"><div style="background:#ffffff;border-radius:16px;padding:10px 12px"><div style="font-size:11.5px;font-weight:800;color:' . M_MUTED . '">Fizetés</div><div style="font-size:17px;font-weight:800;color:#17210f;margin-top:2px">' . ($payLabel !== '' ? m_h($payLabel) : '–') . '</div></div></td>'
   . '</tr></table>';
 $meta = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:14px;color:' . M_MUTED . '">'
   . '<tr><td style="padding:4px 0">Vevő e-mail</td><td align="right">' . ($email !== '' ? '<a href="mailto:' . m_h($email) . '?subject=' . rawurlencode("Rendelés $orderNo") . '" style="color:' . M_GREEN_D . ';font-weight:800;text-decoration:none">' . m_h($email) . '</a>' : '–') . '</td></tr>'
   . '<tr><td style="padding:4px 0">Leadva</td><td align="right" style="color:#17210f;font-weight:700">' . m_h($placedAt) . '</td></tr>'
   . '<tr><td style="padding:4px 0">Tételek</td><td align="right" style="color:#17210f;font-weight:800">' . count($clean) . ' tétel, ' . count($groups) . ' kategória</td></tr></table>';
-$htmlInternal = m_wrap("$company · $dateShort $time · " . count($clean) . ' tétel',
+$htmlInternal = m_wrap("$company · $dateShort $arriveS · " . count($clean) . ' tétel',
     m_header(m_pill('ÚJ RENDELÉS', M_GREEN, '#ffffff'))
   . m_card($topInner, '22px', 'background:#17210f;border-color:#17210f;')
   . m_card($meta . ($alerts ? '<div style="height:12px"></div>' . $alerts : ''), '16px 22px')
   . m_card(m_h2('Összekészítendő') . m_items($clean, true), '18px 22px 10px'),
-  'A szedéslista PDF-ben a ' . PICKLIST_EMAIL . ' címre ment. A „Válasz” gombbal közvetlenül a vevőnek ír.');
-$textInternal = "ÚJ RENDELÉS – $orderNo (" . $SOURCE[$source] . ")\n\n$company\nSzállítás: $dateShort\nÉrkezés: $time órától\n"
+  'A szedéslista PDF-ben külön levélben megy (' . PICKLIST_EMAIL . '). A „Válasz” gombbal közvetlenül a vevőnek ír.');
+$textInternal = "ÚJ RENDELÉS – $orderNo (" . $SOURCE[$source] . ")\n\n$company\nSzállítás: $dateShort\nÉrkezés: $arrive\n"
   . 'Fizetés: ' . ($payLabel !== '' ? $payLabel : '–') . "\nVevő e-mail: $email\nLeadva: $placedAt\n" . m_items_text($clean, '[ ] ');
 
 // ---------- 3) Szedéslista PDF a rendeles@ címre ----------
-$orderRec = ['orderNo' => $orderNo, 'at' => date('c'), 'company' => $company, 'email' => $email, 'deliveryDate' => $date, 'arriveFrom' => $time,
+$orderRec = ['orderNo' => $orderNo, 'at' => date('c'), 'company' => $company, 'email' => $email, 'deliveryDate' => $date, 'arriveFrom' => $time, 'hasKey' => $hasKey,
              'payment' => $payment, 'source' => $source, 'items' => $clean];
 if (PICKLIST_EMAIL !== '' && is_file(__DIR__ . '/picklist.php')) {
     try {
@@ -255,7 +259,7 @@ if (PICKLIST_EMAIL !== '' && is_file(__DIR__ . '/picklist.php')) {
 }
 
 $sent = $email === '' ? true : m_send($email, ($INTERNAL ? "Rendelését elfogadtuk ($orderNo)" : "Megrendelését rögzítettük ($orderNo)") . ' – Nagybani Gastro', $text, $html, FROM_EMAIL, m_imgs(true));
-if (NOTIFY_EMAIL !== '') m_send(NOTIFY_EMAIL, "Új rendelés · $company · $dateShort $time · $orderNo", $textInternal, $htmlInternal, $email ?: FROM_EMAIL, m_imgs(false));
+if (NOTIFY_EMAIL !== '') m_send(NOTIFY_EMAIL, "Új rendelés · $company · $dateShort $arriveS · $orderNo", $textInternal, $htmlInternal, $email ?: FROM_EMAIL, m_imgs(false));
 if (!$sent) {
     error_log("send-order.php: mail() sikertelen ($orderNo, $email)");
     out(200, ['ok' => false, 'orderNo' => $orderNo, 'error' => 'Az e-mail küldése nem sikerült.']);

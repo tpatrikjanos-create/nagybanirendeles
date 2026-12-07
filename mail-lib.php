@@ -8,7 +8,7 @@
 defined('FROM_EMAIL')    || define('FROM_EMAIL', 'rendeles@nagybanigastro.hu');
 defined('FROM_NAME')     || define('FROM_NAME', 'Nagybani Gastro Zrt.');
 defined('NOTIFY_EMAIL')  || define('NOTIFY_EMAIL', 'info@nagybanigastro.hu');      // értesítő a cégnek
-defined('PICKLIST_EMAIL')|| define('PICKLIST_EMAIL', 'rendeles@nagybanigastro.hu'); // ide megy a szedéslista PDF
+defined('PICKLIST_EMAIL')|| define('PICKLIST_EMAIL', 'info@nagybanigastro.hu');     // ide megy a szedéslista PDF
 defined('PHONE')         || define('PHONE', '+36 70 7729 373');
 defined('SITE_URL')      || define('SITE_URL', 'https://nagybanigastro.hu/rendeles/');
 
@@ -23,6 +23,11 @@ const M_CAT_COLOR = [
     'Konyhakész, tisztított termékek' => '#3b8ea5', 'Egyéb' => '#56614f',
 ];
 
+/** Érkezés szövege: "07:00-tól" vagy "Kulcs van – bármikor" */
+function m_arrive(array $o, bool $long = true): string {
+    if (!empty($o['hasKey'])) return $long ? 'Kulcs van – bármikor hozhatjuk' : 'Kulcs van – bármikor';
+    return (string)($o['arriveFrom'] ?? '') . ($long ? ' órától' : '-tól');
+}
 function m_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function m_qty($n): string { return rtrim(rtrim(number_format((float)$n, 2, ',', ''), '0'), ','); }
 function m_site(): string {
@@ -157,7 +162,7 @@ function m_send(string $to, string $subject, string $text, string $html, string 
         $headers .= $core;
         $body = $coreBody;
     }
-    $headers .= "Auto-Submitted: " . ($to === FROM_EMAIL || $to === NOTIFY_EMAIL ? 'auto-generated' : 'no') . "\r\n";
+    $headers .= "Auto-Submitted: " . (in_array($to, [FROM_EMAIL, NOTIFY_EMAIL, PICKLIST_EMAIL], true) ? 'auto-generated' : 'no') . "\r\n";
     return @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $headers, '-f' . FROM_EMAIL);
 }
 function m_imgs(bool $truck = true): array {

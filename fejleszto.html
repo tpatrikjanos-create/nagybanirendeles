@@ -236,7 +236,12 @@ mark.on{background:#f5c22c;box-shadow:0 0 0 3px rgba(245,194,44,.4)}
 .cc .meta .oa{display:inline-flex;gap:8px;margin-left:4px}
 .cc .meta .oa button{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:999px;border:1px solid #f3c9c2;background:#fff;color:var(--tomato);font-weight:800;font-size:12px}
 .cc .meta .oa button svg{width:14px;height:14px}
-.cc .meta .oa button.pdf{border-color:var(--line);color:var(--green-d)}
+.cc .meta .oa button.pdf{height:40px;padding:0 18px;border:0;background:var(--green);color:#fff;font-size:14.5px;gap:8px;box-shadow:0 8px 18px -10px rgba(47,138,60,.9)}
+.cc .meta .oa button.pdf svg{width:18px;height:18px}
+.cc .meta{row-gap:10px}
+.btn.big{height:52px;padding:0 24px;font-size:16px;display:inline-flex;align-items:center}
+.keychk{display:flex!important;align-items:center;gap:8px;margin:8px 0 0!important;font-size:13.5px!important;font-weight:700;color:var(--forest);cursor:pointer}
+.keychk input{width:20px;height:20px;accent-color:var(--green-d)}
 .cc .meta .oa button.sure{background:var(--tomato);color:#fff;border-color:var(--tomato)}
 .ono{font-size:11.5px;color:var(--muted);font-weight:700}
 /* Szedés */
@@ -786,6 +791,7 @@ function prodByName(name){ return cat.products.find(p => p.name.toLowerCase() ==
 let ibFilter = "new", ibItems = [], ibCur = null, ibOrder = null;
 const IC_MAIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg>';
 const IC_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l1.6-2.5h6.8L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.4"/></svg>';
+const IC_PDF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>';
 const IC_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
 async function loadInbox(){
   $("#ib-detail").hidden = true; $("#ib-list").hidden = false; $("#ib-bar").hidden = false;
@@ -827,7 +833,7 @@ async function openInbox(id){
 function orderFromItem(it){
   const p = it.parsed || { items:[], questions:[] };
   return {
-    _id:it.id, company:p.company || "", email:p.email || it.fromEmail || "", deliveryDate:p.deliveryDate || "", arriveFrom:p.arriveFrom || "", payment:"",
+    _id:it.id, company:p.company || "", email:p.email || it.fromEmail || "", deliveryDate:p.deliveryDate || "", arriveFrom:p.arriveFrom || "", hasKey:!!p.hasKey, payment:"",
     companySrc:p.companySrc || "", dateSrc:p.dateSrc || "",
     lines:(p.items || []).map(x => ({ id:x.id || "", name:x.id ? x.name : (x.text || x.name), orig:x.text || "", src:x.src || "", variant:x.variant || "", qty:x.qty, unit:x.unit || "kg", note:x.note || "", learn:false }))
       .concat((p.unknown || []).map(u => ({ id:"", name:u.text, orig:u.text, src:"", variant:"", qty:u.qty || 1, unit:u.unit || "kg", note:u.note || "", learn:false }))),
@@ -835,6 +841,8 @@ function orderFromItem(it){
   };
 }
 /* --- forrás-kiemelés: a forrásrészleteket megjelöljük a levél szövegében --- */
+const FREE_UNITS = ["kg", "db", "doboz", "csomó", "köteg", "csomag", "zsák"];   // vödör csak savanyúságnál
+const arr = o => o.hasKey ? "kulcs van – bármikor" : (o.arriveFrom || "") + "-tól";
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /* Forrás keresése a szövegben: kis-/nagybetű, ékezet, írásjel és sortörés nem számít.
    srcs: [[kulcs, [jelölt1, jelölt2, …]], …] – az első találó jelöltet jelöljük meg. */
@@ -877,7 +885,7 @@ function markText(text, srcs, attr, escf){
 function markSources(text, srcs){ return markText(text, srcs, "data-src", esc); }
 function lineRow(l, i, locked){
   const p = l.id ? cat.products.find(x => x.id === l.id) : null;
-  const units = p ? p.units : [...new Set([l.unit || "kg", ...(cat.units || ["kg","db"])])];
+  const units = p ? p.units : [...new Set([l.unit || "kg", ...FREE_UNITS])].filter(u => !/^vödör/.test(u));
   const qs = ibOrder.qs.filter(q => q.item === i);
   const vars = p && p.variants ? `<select class="field ${l.variant ? "" : "need"}" data-l="${i}" data-k="variant" ${locked ? "disabled" : ""}><option value="">${esc(p.variants.label)}?</option>${p.variants.options.map(o => `<option ${o === l.variant ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>` : "";
   const qhtml = qs.map(q => `<div class="lq" data-q="${esc(q.id)}"><b>${esc(q.text)}</b><span>${(q.kind === "yesno" && !(q.options || []).length ? [{ label:"Igen", value:"igen" }, { label:"Nem", value:"nem" }] : (q.options || [])).map((o, k) => `<button type="button" data-qa="${esc(q.id)}" data-o="${k}">${esc(o.label)}</button>`).join("")}${q.kind === "text" || !(q.options || []).length && q.kind !== "yesno" ? `<input class="field" data-qt="${esc(q.id)}" placeholder="Válasz, majd Enter">` : ""}</span></div>`).join("");
@@ -919,7 +927,8 @@ function renderInboxItem(){
           <div data-srcfor="company"><label>Konyha / cég</label><input class="field" id="o-company" value="${esc(o.company)}" ${locked ? "disabled" : ""}>${o.companySrc ? `<small class="src">„${esc(o.companySrc)}”</small>` : ""}</div>
           <div><label>Visszaigazolás e-mailben</label><input class="field" id="o-email" type="email" value="${esc(o.email)}" placeholder="üresen: nem küldünk" ${locked ? "disabled" : ""}></div>
           <div data-srcfor="date"><label>Szállítás napja</label><input class="field" id="o-date" type="date" value="${esc(o.deliveryDate)}" ${locked ? "disabled" : ""}>${o.dateSrc ? `<small class="src">„${esc(o.dateSrc)}”</small>` : ""}</div>
-          <div><label>Érkezés ettől</label><input class="field" id="o-time" type="time" value="${esc(o.arriveFrom)}" ${locked ? "disabled" : ""}></div>
+          <div><label>Érkezés ettől</label><input class="field" id="o-time" type="time" value="${esc(o.arriveFrom)}" ${locked || o.hasKey ? "disabled" : ""}>
+            <label class="keychk"><input type="checkbox" id="o-key" ${o.hasKey ? "checked" : ""} ${locked ? "disabled" : ""}> Kulcsunk van – bármikor hozhatjuk</label></div>
           <div><label>Fizetés</label><select class="field" id="o-pay" ${locked ? "disabled" : ""}><option value="">–</option>${Object.entries(PAYL).map(([k, l]) => `<option value="${k}" ${o.payment === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         </div>
         <h3 class="lh">Tételek <span>${o.lines.length}</span>${nq ? `<em>${nq} kérdés</em>` : ""}</h3>
@@ -947,7 +956,7 @@ function acceptProblem(){
   if(o.qs.length) return `Még ${o.qs.length} nyitott kérdés van (sárgával jelölve).`;
   if(!o.company) return "Add meg a konyha nevét.";
   if(!o.deliveryDate) return "Add meg a szállítás napját.";
-  if(!o.arriveFrom) return "Add meg, mikortól érkezhet az áru.";
+  if(!o.arriveFrom && !o.hasKey) return "Add meg, mikortól érkezhet az áru (vagy jelöld, hogy kulcsunk van).";
   const lines = o.lines.filter(l => l.qty > 0 && (l.id || l.name.trim()));
   if(!lines.length) return "Nincs egy tétel sem.";
   const mv = lines.find(l => { const p = cat.products.find(x => x.id === l.id); return p && p.variants && !l.variant; });
@@ -961,6 +970,7 @@ function checkAccept(){
 function syncOrder(){
   const o = ibOrder; if(!o || !$("#o-company")) return;
   o.company = $("#o-company").value.trim(); o.email = $("#o-email").value.trim(); o.deliveryDate = $("#o-date").value; o.arriveFrom = $("#o-time").value; o.payment = $("#o-pay").value;
+  o.hasKey = $("#o-key").checked; $("#o-time").disabled = o.hasKey;
 }
 /* Kérdés megválaszolása: a sort módosítja, és a kérdés eltűnik */
 function answerQ(qid, label, value){
@@ -1020,7 +1030,7 @@ $("#ib-detail").addEventListener("input", e => {
   }
   checkAccept();
 });
-$("#ib-detail").addEventListener("change", e => { if(e.target.dataset.k === "name"){ syncOrder(); renderInboxItem(); } });
+$("#ib-detail").addEventListener("change", e => { if(e.target.id === "o-key"){ syncOrder(); checkAccept(); return; } if(e.target.dataset.k === "name"){ syncOrder(); renderInboxItem(); } });
 $("#ib-detail").addEventListener("keydown", e => { const t = e.target; if(t.dataset.qt && e.key === "Enter"){ e.preventDefault(); const v = t.value.trim(); if(v) answerQ(t.dataset.qt, v, v); } });
 $("#ib-detail").addEventListener("click", async e => {
   const t = e.target.closest("button,img") || e.target;
@@ -1038,7 +1048,7 @@ $("#ib-detail").addEventListener("click", async e => {
     const pr = acceptProblem(); if(pr){ $("#o-err").textContent = pr; return; }
     const o = ibOrder, lines = o.lines.filter(l => l.qty > 0 && (l.id || l.name.trim()));
     t.disabled = true; t.textContent = "Rögzítés…";
-    const d = await api({ action:"inbox_accept", token, id:ibCur.id, order:{ company:o.company, email:o.email, deliveryDate:o.deliveryDate, arriveFrom:o.arriveFrom, payment:o.payment,
+    const d = await api({ action:"inbox_accept", token, id:ibCur.id, order:{ company:o.company, email:o.email, deliveryDate:o.deliveryDate, arriveFrom:o.arriveFrom, hasKey:o.hasKey, payment:o.payment,
       items: lines.map(l => l.id ? { id:l.id, variant:l.variant, qty:l.qty, unit:l.unit, note:l.note, orig:l.orig, learn:l.learn } : { text:l.name.trim(), qty:l.qty, unit:l.unit, note:l.note }) } });
     if(!d.orderNo){ t.disabled = false; t.textContent = "Elfogadás"; $("#o-err").textContent = d.error || "Nem sikerült rögzíteni."; return; }
     toast(`Elfogadva: ${d.orderNo}. ${o.email ? "A vevő megkapta a visszaigazolást, " : ""}a szedéslista elment.`); ibOrder = null; loadInbox();
@@ -1092,7 +1102,7 @@ async function loadPick(){
   if(!d.orders.length && !loadPick._jumped){ loadPick._jumped = true; const first = Object.keys(d.days).find(k => k >= new Date().toISOString().slice(0, 10)); if(first && first !== pkDate){ pkDate = first; return loadPick(); } }
   $("#pk-days").innerHTML = Object.entries(d.days).slice(0, 7).map(([k, n]) => `<button type="button" data-day="${k}" class="${k === d.date ? "on" : ""}">${dayLabel(k)} · ${n}</button>`).join("");
   $("#pk-list").innerHTML = d.orders.length ? d.orders.map(o => `<button type="button" class="pk-card ${o.loadable ? "ok" : o.missing ? "bad" : ""}" data-pk="${esc(o.orderNo)}">
-      <span class="t"><b>${esc(o.company)}</b><small>${esc(o.orderNo)} · ${esc(o.arriveFrom)}-tól · ${o.total} tétel</small></span>
+      <span class="t"><b>${esc(o.company)}</b><small>${esc(o.orderNo)} · ${esc(arr(o))} · ${o.total} tétel</small></span>
       <span class="bar"><i style="width:${o.total ? Math.round(100 * o.done / o.total) : 0}%"></i></span>
       ${pkStatus(o)}${o.crates || o.boxes ? `<small class="cb">${o.crates ? o.crates + " rekesz" : ""}${o.crates && o.boxes ? " · " : ""}${o.boxes ? o.boxes + " láda" : ""}</small>` : ""}</button>`).join("")
     : `<p class="empty2">Erre a napra még nincs rendelés.</p>`;
@@ -1115,7 +1125,7 @@ function renderPick(){
   $("#pk-list").hidden = true; $("#pk-bar").hidden = true; $("#pk-detail").hidden = false;
   $("#pk-detail").innerHTML = `
     <div class="ib-head"><button class="btn ghost" type="button" id="pk-back">‹ Vissza</button>
-      <div class="t"><b>${esc(o.company)}</b><small>${esc(o.orderNo)} · ${esc(dayLabel(o.deliveryDate))} · ${esc(o.arriveFrom)}-tól${o.payment ? " · " + esc(PAYL[o.payment] || o.payment) : ""}</small></div>
+      <div class="t"><b>${esc(o.company)}</b><small>${esc(o.orderNo)} · ${esc(dayLabel(o.deliveryDate))} · ${esc(arr(o))}${o.payment ? " · " + esc(PAYL[o.payment] || o.payment) : ""}</small></div>
       <span id="pk-st">${pkStatus(d)}</span></div>
     ${d.cancelled ? `<p class="ai-note err">Ezt a rendelést törölték – ne szedjétek ki.</p>` : ""}
     <p class="hint" style="margin:6px 2px 10px">Koppints a gombokra. Hiány: a rendelés addig nem rakodható, amíg a hiány pótolva nincs. A mért / küldött mennyiségből készül a számla.</p>
@@ -1129,7 +1139,7 @@ function renderPick(){
       <label>Kiküldött rekesz<input class="field" inputmode="numeric" data-pl="crates" value="${esc(st.crates || "")}"><span>db</span></label>
       <label>Kiküldött láda<input class="field" inputmode="numeric" data-pl="boxes" value="${esc(st.boxes || "")}"><span>db</span></label>
       <span class="sp"></span>
-      <button class="btn ghost" type="button" id="pk-pdf">Szedéslista PDF</button>
+      <button class="btn go big" type="button" id="pk-pdf">${IC_PDF}Szedéslista PDF</button>
       <button class="btn ghost" type="button" id="pk-send">Újraküldés e-mailben</button>
     </div>`;
 }
@@ -1150,7 +1160,7 @@ $("#pk-detail").addEventListener("click", async e => {
     const url = URL.createObjectURL(new Blob([u8], { type:"application/pdf" }));
     const a = document.createElement("a"); a.href = url; a.download = d.name; a.target = "_blank"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); return;
   }
-  if(b.id === "pk-send"){ const d = await api({ action:"picklist_send", token, orderNo:pkCur.order.orderNo }); toast(d.ok ? "Elküldve a rendeles@ címre." : (d.error || "Nem sikerült elküldeni."), !d.ok); }
+  if(b.id === "pk-send"){ const d = await api({ action:"picklist_send", token, orderNo:pkCur.order.orderNo }); toast(d.ok ? "Elküldve az info@ címre." : (d.error || "Nem sikerült elküldeni."), !d.ok); }
 });
 $("#pk-detail").addEventListener("change", e => { const t = e.target; if(t.dataset.pl === undefined) return; if(t.dataset.pf === "kg") pickSet(t.dataset.pl, "kg", t.value); else pickSet(t.dataset.pl, "", t.value); });
 $("#pk-list").addEventListener("click", e => { const b = e.target.closest("[data-pk]"); if(b) openPick(b.dataset.pk); });
@@ -1186,7 +1196,7 @@ function renderSummary(){
   } else {
     const names = d.companies.map(c => c.name);
     $("#s-body").innerHTML = d.companies.map(c => `<div class="cc"><h3>${esc(c.name)}<small>${c.orders.length} rendelés</small></h3>
-      <div class="meta">${c.orders.map(o => `<span>${esc(o.orderNo)} · ${esc(o.arriveFrom)}-tól · ${esc(SRCL[o.source] || o.source)}${o.payment ? " · " + esc(PAYL[o.payment] || o.payment) : ""} <span class="noprint oa"><button type="button" class="pdf" data-pdf="${esc(o.orderNo)}">Szedéslista</button><button type="button" data-cancel="${esc(o.orderNo)}">${IC_TRASH}Rendelés törlése</button></span></span>`).join("")}</div>
+      <div class="meta">${c.orders.map(o => `<span>${esc(o.orderNo)} · ${esc(arr(o))} · ${esc(SRCL[o.source] || o.source)}${o.payment ? " · " + esc(PAYL[o.payment] || o.payment) : ""} <span class="noprint oa"><button type="button" class="pdf" data-pdf="${esc(o.orderNo)}">${IC_PDF}Szedéslista PDF</button><button type="button" data-cancel="${esc(o.orderNo)}">${IC_TRASH}Rendelés törlése</button></span></span>`).join("")}</div>
       <ul>${Object.values(c.lines.reduce((a, l) => { const k = l.product + "|" + l.variant + "|" + l.unit; if(a[k]){ a[k].qty += l.qty; if(l.note) a[k].note = [a[k].note, l.note].filter(Boolean).join("; "); } else a[k] = { ...l }; return a; }, {})).map(l => `<li><span>${esc(l.product)}${l.variant ? " – " + esc(l.variant) : ""}${l.note ? ` <i style="color:var(--warn);font-style:normal">(${esc(l.note)})</i>` : ""}</span><b>${fmtQ(l.qty)} ${esc(l.unit)}</b></li>`).join("")}</ul>
       <div class="merge noprint">Ugyanaz a konyha, mint: <select data-merge="${esc(c.key)}"><option value="">–</option>${names.filter(n => n !== c.name).map(n => `<option>${esc(n)}</option>`).join("")}</select></div></div>`).join("");
   }
@@ -1208,7 +1218,7 @@ $("#s-body").addEventListener("click", async e => {
   const b = e.target.closest("[data-cancel]"); if(!b) return;
   if(!b.classList.contains("sure")){ b.classList.add("sure"); b.innerHTML = IC_TRASH + "Biztosan törlöd? (minden tételével)"; return; }
   const d = await api({ action:"order_cancel", token, orderNo:b.dataset.cancel });
-  if(d.ok){ toast(`${b.dataset.cancel} törölve, minden tételével. A rendeles@ címre „TÖRÖLVE” értesítés ment.`); loadSummary(); }
+  if(d.ok){ toast(`${b.dataset.cancel} törölve, minden tételével. Az info@ címre „TÖRÖLVE” értesítés ment.`); loadSummary(); }
 });
 
 /* =========================================================

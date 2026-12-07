@@ -432,7 +432,7 @@ case 'inbox_accept':
     }
     $GLOBALS['NB_INTERNAL_ORDER'] = [
         'company' => (string)($o['company'] ?? ''), 'email' => (string)($o['email'] ?? ''), 'deliveryDate' => (string)($o['deliveryDate'] ?? ''),
-        'arriveFrom' => (string)($o['arriveFrom'] ?? ''), 'payment' => (string)($o['payment'] ?? ''), 'source' => $it['source'] === 'photo' ? 'photo' : 'email', 'items' => $items,
+        'arriveFrom' => (string)($o['arriveFrom'] ?? ''), 'hasKey' => !empty($o['hasKey']), 'payment' => (string)($o['payment'] ?? ''), 'source' => $it['source'] === 'photo' ? 'photo' : 'email', 'items' => $items,
     ];
     // A rendelés rögzítését és a leveleket a send-order.php végzi; a sikeres válasz előtt jelöljük meg a tételt.
     register_shutdown_function(function () use ($it) {
@@ -455,7 +455,7 @@ case 'summary':
         $n = norm_company((string)$o['company']); $n = $alias[$n] ?? $n;
         $label = $companies[$n]['name'] ?? trim((string)$o['company']);
         $companies[$n] = $companies[$n] ?? ['key' => $n, 'name' => $label, 'orders' => [], 'lines' => []];
-        $companies[$n]['orders'][] = ['orderNo' => $o['orderNo'], 'arriveFrom' => $o['arriveFrom'] ?? '', 'payment' => $o['payment'] ?? '', 'source' => $o['source'] ?? 'web', 'at' => $o['at'] ?? '', 'email' => $o['email'] ?? '', 'original' => $o['company']];
+        $companies[$n]['orders'][] = ['orderNo' => $o['orderNo'], 'arriveFrom' => $o['arriveFrom'] ?? '', 'hasKey' => !empty($o['hasKey']), 'payment' => $o['payment'] ?? '', 'source' => $o['source'] ?? 'web', 'at' => $o['at'] ?? '', 'email' => $o['email'] ?? '', 'original' => $o['company']];
         foreach ((array)$o['items'] as $it) {
             $prod = (string)($it['product'] ?? $it['name']); $var = (string)($it['variant'] ?? ''); $unit = (string)$it['unit'];
             $k = mb_strtolower($prod . '|' . $var);
@@ -500,7 +500,7 @@ case 'pick_list':   // egy nap rendelései a szedés állapotával
     $cancel = jfile('cancelled.json'); $pick = jfile('picking.json'); $list = [];
     foreach (read_orders() as $o) {
         if (($o['deliveryDate'] ?? '') !== $date || !empty($cancel[$o['orderNo'] ?? ''])) continue;
-        $list[] = ['orderNo' => $o['orderNo'], 'company' => $o['company'], 'arriveFrom' => $o['arriveFrom'] ?? '', 'source' => $o['source'] ?? 'web',
+        $list[] = ['orderNo' => $o['orderNo'], 'company' => $o['company'], 'arriveFrom' => $o['arriveFrom'] ?? '', 'hasKey' => !empty($o['hasKey']), 'source' => $o['source'] ?? 'web',
                    'items' => count((array)$o['items'])] + pick_stat($o, $pick[$o['orderNo']] ?? []);
     }
     usort($list, fn($a, $b) => strcmp($a['arriveFrom'], $b['arriveFrom']) ?: strcmp($a['company'], $b['company']));

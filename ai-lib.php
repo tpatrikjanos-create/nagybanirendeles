@@ -13,6 +13,7 @@ defined('DATA_DIR') || define('DATA_DIR', __DIR__ . '/rendelesek');
 defined('CATALOG')  || define('CATALOG', __DIR__ . '/catalog.json');
 defined('AI_MODEL') || define('AI_MODEL', 'claude-sonnet-5-5');
 defined('AI_TZ')    || define('AI_TZ', 'Europe/Budapest');
+const AI_FREE_UNITS = ['kg', 'db', 'doboz', 'csomó', 'köteg', 'csomag', 'zsák'];
 
 function ai_cfg(): array {
     $f = DATA_DIR . '/admin.json';
@@ -103,13 +104,12 @@ function ai_match(string $text, int $n = 3): array {
 function ai_unit(string $u, array $allowed): string {
     $n = ai_norm($u);
     $map = ['kilo' => 'kg', 'kilogramm' => 'kg', 'kg' => 'kg', 'kgs' => 'kg', 'darab' => 'db', 'db' => 'db', 'drb' => 'db', 'pcs' => 'db', 'fej' => 'db',
-            'zsak' => 'zsák', 'csomo' => 'csomó', 'csokor' => 'köteg', 'koteg' => 'köteg', 'csomag' => 'csomag', 'doboz' => 'doboz', 'tálca' => 'doboz', 'talca' => 'doboz'];
+            'zsak' => 'zsák', 'zs' => 'zsák', 'csomo' => 'csomó', 'csom' => 'csomó', 'csokor' => 'köteg', 'koteg' => 'köteg', 'ktg' => 'köteg', 'kot' => 'köteg',
+            'csomag' => 'csomag', 'cs' => 'csomag', 'csmg' => 'csomag', 'doboz' => 'doboz', 'dob' => 'doboz', 'db doboz' => 'doboz', 'talca' => 'doboz'];
     $c = $map[$n] ?? $u;
     if (in_array($c, $allowed, true)) return $c;
     foreach ($allowed as $a) if (ai_norm($a) === $n) return $a;
     if (preg_match('/vodor/', $n)) { foreach ($allowed as $a) if (strpos($a, 'vödör') === 0 && (preg_match('/10/', $n) ? strpos($a, '10') : strpos($a, '5 ')) !== false) return $a; }
-    if ($c === 'csomó' && in_array('köteg', $allowed, true)) return 'köteg';
-    if ($c === 'köteg' && in_array('csomó', $allowed, true)) return 'csomó';
     return '';
 }
 
@@ -191,6 +191,7 @@ function ai_tool(): array {
                 'delivery_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD, ha kiderül, különben üres.'],
                 'date_src' => ['type' => 'string', 'description' => 'A forrás szó szerinti részlete, amiből a szállítási napot számoltad (pl. "holnapra").'],
                 'arrive_from' => ['type' => 'string', 'description' => 'HH:MM, ha kiderül, különben üres.'],
+                'has_key' => ['type' => 'boolean', 'description' => 'Igaz, ha a megrendelő szerint van kulcsunk (bármikor hozhatjuk az árut).'],
                 'confirmed' => ['type' => 'boolean', 'description' => 'Csak akkor igaz, ha a megrendelő a visszamondott teljes rendelést kifejezetten jóváhagyta.'],
             ],
             'required' => ['reply', 'items', 'questions', 'confirmed'],
@@ -209,7 +210,9 @@ function ai_system(string $mode): string {
         . "VÁLTOZAT: ha a terméknek van változata (pl. vágás, szín) és nem derül ki, kérdezz rá 'variant' kérdéssel, a lehetőségek gombként.\n"
         . "KÉRDÉSEK: minden bizonytalanság külön kérdés, egyszerre egy dologra. Eldöntendő kérdésnél kind=yesno. Ha a válasz választható, mindig adj gombokat. "
         . "A 'NEM RENDELHETŐ' tételeket vedd fel id-vel, de jelezd a jegyzetben, hogy az ára egyeztetés tárgya.\n"
-        . "Mértékegység-szinonimák: kiló = kg, darab = db, fej = db, csokor = köteg.\n\n"
+        . "Mértékegységek: kg, db, doboz, csomó, köteg, csomag, zsák – vödör csak savanyúságnál. A csomó és a köteg két külön egység, ne cseréld fel. "
+        . "Rövidítések: kiló = kg, darab = db, fej = db, ktg = köteg, csom = csomó, cs = csomag, dob = doboz.\n"
+        . "KULCS: ha a megrendelő jelzi, hogy van kulcsunk / bármikor hozhatjuk / nyitva hagyják, legyen has_key igaz.\n\n"
         . "TERMÉKLISTA (azonosító | név | más nevek | kategória | egységek | változatok):\n" . ai_catalog_text();
     if ($mode === 'chat') {
         return $base . "\n\nCSEVEGÉS: magázódj, legyél rövid és barátságos (1–2 mondat a reply-ban). "
@@ -341,7 +344,8 @@ function ai_clean_items(array $data, string $mode = 'extract'): array {
                 if ($m && $m[0][0] !== $p['id'] && $m[0][1] >= .9) $line['uncertain'] = true;
             }
         } else {
-            $line['unit'] = $unitIn !== '' ? (ai_unit($unitIn, ['kg', 'db', 'zsák', 'doboz', 'csomag', 'köteg', 'csomó']) ?: $unitIn) : 'kg';
+            // a listában nem szereplő tételnél is csak ezek (vödör csak savanyúságnál van)
+            $line['unit'] = $unitIn !== '' ? (ai_unit($unitIn, AI_FREE_UNITS) ?: 'kg') : 'kg';
             $line['uncertain'] = true;
             $opts = [];
             foreach ($cands as [$cid, $sc]) if ($sc >= .55) $opts[] = ['label' => $P[$cid]['name'], 'value' => $cid];
@@ -399,7 +403,7 @@ function ai_clean_items(array $data, string $mode = 'extract'): array {
         'note' => mb_substr(trim((string)($data['note'] ?? '')), 0, 2000),
         'items' => $items, 'questions' => $qs,
         'company' => $company, 'companySrc' => $s($data['company_src'] ?? '', 200), 'email' => $email,
-        'deliveryDate' => $date, 'dateSrc' => $s($data['date_src'] ?? '', 200), 'arriveFrom' => $time, 'confirmed' => !empty($data['confirmed']),
+        'deliveryDate' => $date, 'dateSrc' => $s($data['date_src'] ?? '', 200), 'arriveFrom' => $time, 'hasKey' => !empty($data['has_key']), 'confirmed' => !empty($data['confirmed']),
     ];
 }
 
