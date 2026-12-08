@@ -1,0 +1,11 @@
+Nagybani Gastro rendelési rendszer – v3.0 (2026-12-08)
+
+Ebben a csomagban (az előző feltöltés óta):
+- Rendeléskezelő telepíthető appként: "Nagybani Gastro Admin" (Android, iPhone, számítógép)
+- Értesítések új rendelésről és vevői válaszról (csengő gomb a fejlécben)
+- E-mailes rendelésnél a kért mértékegység megmarad, és szabadon szerkeszthető
+- A vevő beérkezéskor "Rendelése beérkezett" levelet kap
+- Elfogadáskor kérdés: menjen-e visszaigazoló e-mail, és melyik címre (e-mail nélkül is elfogadható)
+- Digitális szedés a nyomtatott lista felépítésével; a lejárt szedések törlődnek
+- Összesítő: konyhánként, szedéslista nyomtatása közvetlenül, napi összes szedéslista egy PDF-ben
+- Telefonon nem lóg ki semmi, nem nagyít rá
