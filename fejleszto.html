@@ -422,6 +422,9 @@ mark.on{background:#f5c22c;box-shadow:0 0 0 3px rgba(245,194,44,.4)}
 
 .top a .sm{display:none}
 @media (max-width:480px){.top a .lg{display:none}.top a .sm{display:inline}.top .wrap{flex-wrap:nowrap!important}.top h1{flex:1}}
+.unitf{display:block;min-width:0}
+.unitf .field{width:100%}
+.ol .field.odd{border-color:#e8a910!important;background:#fff8dc!important}
 .toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,10px);background:var(--forest);color:#fff;padding:12px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:50;max-width:calc(100vw - 32px);text-align:center}
 .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px;margin-top:10px}
 .imgs button{position:relative;aspect-ratio:1;padding:0;border-radius:12px;border:2px solid transparent;background:var(--mint);overflow:hidden}
@@ -1175,7 +1178,7 @@ function lineRow(l, i, locked){
     <div class="lrow">
       <span class="prod"><input class="field" list="prodnames" value="${esc(p ? p.name : l.name)}" data-l="${i}" data-k="name" aria-label="Termék" ${locked ? "disabled" : ""}>${vars}</span>
       <input class="field qty" type="number" min="0" step="0.5" value="${l.qty}" data-l="${i}" data-k="qty" aria-label="Mennyiség" ${locked ? "disabled" : ""}>
-      <select class="field" data-l="${i}" data-k="unit" ${locked ? "disabled" : ""}>${units.map(u => `<option ${u === l.unit ? "selected" : ""}>${esc(u)}</option>`).join("")}</select>
+      <span class="unitf"><input class="field ${p && l.unit && !p.units.includes(l.unit) ? "odd" : ""}" list="ul-${i}" value="${esc(l.unit)}" maxlength="20" data-l="${i}" data-k="unit" aria-label="Mértékegység" title="${p && l.unit && !p.units.includes(l.unit) ? "Így kérték – a terméknél nem szokásos egység" : "Mértékegység – szabadon átírható"}" ${locked ? "disabled" : ""}><datalist id="ul-${i}">${[...new Set([...units, ...FREE_UNITS])].filter(u => p && p.cat === "Savanyúságok" || !/^vödör/.test(u)).map(u => `<option value="${esc(u)}">`).join("")}</datalist></span>
       ${locked ? "" : `<button type="button" class="x2" data-rm="${i}" aria-label="Tétel törlése">×</button>`}
     </div>
     <div class="lmeta">${!p ? `<span class="tagx">nincs a listában – egyedi tétel</span>` : ""}<input class="field note" value="${esc(l.note || "")}" placeholder="Megjegyzés" data-l="${i}" data-k="note" ${locked ? "disabled" : ""}>
@@ -1318,7 +1321,13 @@ $("#ib-detail").addEventListener("input", e => {
     const l = ibOrder.lines[+t.dataset.l], k = t.dataset.k;
     if(k === "qty") l.qty = parseFloat(String(t.value).replace(",", ".")) || 0;
     else if(k === "name"){ l.name = t.value; const p = prodByName(t.value); if(p && p.id !== l.id){ l.id = p.id; l.learn = true; if(!p.units.includes(l.unit)) l.unit = p.units[0]; l.variant = ""; ibOrder.qs = ibOrder.qs.filter(q => !(q.item === +t.dataset.l && ["product","unit"].includes(q.field))); ensureLineQs(+t.dataset.l); renderInboxItem(); return; } if(!p) l.id = ""; }
-    else { l[k] = t.value; if(k === "variant" && t.value) ibOrder.qs = ibOrder.qs.filter(q => !(q.item === +t.dataset.l && q.field === "variant")); if(k === "unit") ibOrder.qs = ibOrder.qs.filter(q => !(q.item === +t.dataset.l && q.field === "unit")); if(k === "variant" || k === "unit"){ renderInboxItem(); return; } }
+    else if(k === "unit"){
+      l.unit = t.value.trim().slice(0, 20);
+      ibOrder.qs.filter(q => q.item === +t.dataset.l && q.field === "unit").forEach(q => document.querySelector(`.lq[data-q="${CSS.escape(q.id)}"]`)?.remove());
+      ibOrder.qs = ibOrder.qs.filter(q => !(q.item === +t.dataset.l && q.field === "unit"));
+      const pp = l.id ? cat.products.find(x => x.id === l.id) : null; t.classList.toggle("odd", !!(pp && l.unit && !pp.units.includes(l.unit)));
+    }
+    else { l[k] = t.value; if(k === "variant" && t.value) ibOrder.qs = ibOrder.qs.filter(q => !(q.item === +t.dataset.l && q.field === "variant")); if(k === "variant"){ renderInboxItem(); return; } }
   }
   checkAccept();
 });

@@ -230,6 +230,7 @@ function ai_system(string $mode): string {
     }
     return $base . "\n\nKIOLVASÁS (e-mail vagy kép, a kollégák nézik át): olvasd ki a rendelést. "
         . "Ha kiderül a konyha/cég neve (pl. aláírásból, a feladó nevéből, domainből), a szállítás napja (pl. 'holnapra', 'péntekre' – számold ki a mai dátumból; ha a levél időpontja alapján más nap jönne ki, azt írd a jegyzetbe), az érkezési idő vagy az e-mail-cím, töltsd ki, és add meg a forrásrészletet is. "
+        . "EGYSÉG KIOLVASÁSNÁL: ha a megrendelő megadott egységet, azt írd a unit mezőbe pontosan úgy, ahogy kérte (akkor is, ha a terméknél nincs ilyen egység), és ne kérdezz rá. Csak akkor kérdezz egységre, ha egyáltalán nem adta meg. "
         . "Ha a szállítás napja nem derül ki, tegyél fel 'date' kérdést (item -1). Ha a konyha neve nem derül ki, tegyél fel 'company' kérdést. "
         . "A reply legyen üres; a 'note' mezőbe tőmondatokban, soronként írd, amit a kollégáknak tudniuk kell. 'confirmed' legyen hamis.";
 }
@@ -316,6 +317,8 @@ function ai_clean_items(array $data, string $mode = 'extract'): array {
         if ($p) {
             $units = (array)$p['units'];
             $u = $unitIn !== '' ? ai_unit($unitIn, $units) : '';
+            // e-mailes rendelés: ha más / ismeretlen egységben kérték, úgy marad, ahogy kérték (szerkeszthető) – nem kötünk bele
+            if ($u === '' && $unitIn !== '' && $mode === 'extract') $u = mb_strtolower($unitIn);
             if ($u === '' && count($units) === 1) $u = $units[0];
             if ($u === '') {
                 $u = $units[0]; $line['uncertain'] = true;
@@ -373,7 +376,7 @@ function ai_clean_items(array $data, string $mode = 'extract'): array {
         }
         if ($item >= 0) {
             $line = $items[$item]; $p = $P[$line['id']] ?? null;
-            if ($field === 'unit') { if (!$p || count($p['units']) < 2) continue; $opts = array_map(fn($x) => ['label' => $x, 'value' => $x], $p['units']); $kind = 'choice'; }
+            if ($field === 'unit') { if (!$p || count($p['units']) < 2 || ($mode === 'extract' && trim((string)($raw[$ii]['unit'] ?? '')) !== '')) continue; $opts = array_map(fn($x) => ['label' => $x, 'value' => $x], $p['units']); $kind = 'choice'; }
             if ($field === 'variant') { if (!$p || empty($p['variants']['options'])) { $field = 'note'; } else { $opts = array_map(fn($x) => ['label' => $x, 'value' => $x], $p['variants']['options']); $kind = 'choice'; } }
             if ($field === 'product') { $opts = array_values(array_filter($opts, fn($o) => $o['value'] === '' || isset($P[$o['value']]))); if (count($opts) < 2) { $kind = 'text'; } else $kind = 'choice'; }
             $items[$item]['uncertain'] = true;
