@@ -206,7 +206,7 @@ case 'login':
 $ROLE = check_token($cfg, (string)($in['token'] ?? ''));
 if ($ROLE === '') fail(401, 'Lejárt a belépés. Lépj be újra.');
 const OPS_ACTIONS = ['inbox_list', 'inbox_get', 'inbox_file', 'inbox_add', 'inbox_accept', 'inbox_delete', 'summary', 'alias', 'order_cancel',
-    'pick_list', 'pick_get', 'pick_set', 'picklist_pdf', 'picklist_send', 'whoami', 'mail_list', 'mail_get'];
+    'pick_list', 'pick_get', 'pick_set', 'picklist_pdf', 'picklist_send', 'picklist_day', 'whoami', 'mail_list', 'mail_get'];
 if ($ROLE === 'ops' && !in_array($action, OPS_ACTIONS, true)) fail(403, 'Ehhez a fejlesztői belépés kell.');
 
 switch ($action) {
@@ -520,14 +520,20 @@ case 'mail_get':
 case 'pick_list':   // egy nap rendelései a szedés állapotával
     $date = (string)($in['date'] ?? '');
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) fail(422, 'Hibás dátum.');
+    $today = date('Y-m-d');
+    if ($date < $today) $date = $today;          // múltbeli nap nem szedhető
     $cancel = jfile('cancelled.json'); $pick = jfile('picking.json'); $list = [];
+    // a múltbeli (be nem fejezett) szedések törlődnek
+    $dates = []; foreach (read_orders() as $o) $dates[$o['orderNo'] ?? ''] = $o['deliveryDate'] ?? '';
+    $old = array_filter(array_keys($pick), fn($no) => ($dates[$no] ?? '') < $today);
+    if ($old) { foreach ($old as $no) unset($pick[$no]); jsave('picking.json', $pick); }
     foreach (read_orders() as $o) {
         if (($o['deliveryDate'] ?? '') !== $date || !empty($cancel[$o['orderNo'] ?? ''])) continue;
         $list[] = ['orderNo' => $o['orderNo'], 'company' => $o['company'], 'arriveFrom' => $o['arriveFrom'] ?? '', 'hasKey' => !empty($o['hasKey']), 'source' => $o['source'] ?? 'web',
                    'items' => count((array)$o['items'])] + pick_stat($o, $pick[$o['orderNo']] ?? []);
     }
     usort($list, fn($a, $b) => strcmp($a['arriveFrom'], $b['arriveFrom']) ?: strcmp($a['company'], $b['company']));
-    $days = []; foreach (read_orders() as $o) if (($o['deliveryDate'] ?? '') >= date('Y-m-d', time() - 86400) && empty($cancel[$o['orderNo'] ?? ''])) $days[$o['deliveryDate']] = ($days[$o['deliveryDate']] ?? 0) + 1;
+    $days = []; foreach (read_orders() as $o) if (($o['deliveryDate'] ?? '') >= $today && empty($cancel[$o['orderNo'] ?? ''])) $days[$o['deliveryDate']] = ($days[$o['deliveryDate']] ?? 0) + 1;
     ksort($days);
     out(200, ['ok' => true, 'date' => $date, 'orders' => $list, 'days' => $days]);
 
@@ -555,6 +561,16 @@ case 'pick_set':    // {orderNo, line (index | "crates" | "boxes"), field: p|m|r
     $all[$no] = $st;
     ftruncate($fh, 0); rewind($fh); fwrite($fh, json_encode($all, JSON_UNESCAPED_UNICODE)); flock($fh, LOCK_UN); fclose($fh);
     out(200, ['ok' => true, 'state' => $st] + pick_stat($o, $st));
+
+case 'picklist_day':   // egy nap összes szedéslistája egy PDF-ben
+    $date = (string)($in['date'] ?? '');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) fail(422, 'Hibás dátum.');
+    $cancel = jfile('cancelled.json'); $list = [];
+    foreach (read_orders() as $o) if (($o['deliveryDate'] ?? '') === $date && empty($cancel[$o['orderNo'] ?? ''])) $list[] = $o;
+    if (!$list) fail(404, 'Erre a napra nincs rendelés.');
+    usort($list, fn($a, $b) => strcmp((string)($a['arriveFrom'] ?? ''), (string)($b['arriveFrom'] ?? '')) ?: strcmp($a['company'], $b['company']));
+    require_once __DIR__ . '/picklist.php';
+    out(200, ['ok' => true, 'name' => 'szedeslistak-' . $date . '.pdf', 'data' => 'data:application/pdf;base64,' . base64_encode(pl_build_many($list, 'Szedéslisták ' . $date))]);
 
 case 'picklist_pdf':
 case 'picklist_send':

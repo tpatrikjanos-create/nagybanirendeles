@@ -66,7 +66,26 @@ function pl_order_index(): array {
     return [$cats, $prods];
 }
 
+function pl_new(string $title): NB_PDF {
+    $pdf = new NB_PDF('P', 'mm', 'A4');
+    $pdf->AddFont('manrope', '', 'manrope.ttf', true);
+    $pdf->AddFont('manrope', 'B', 'manropeb.ttf', true);
+    $pdf->SetTitle($title, true); $pdf->SetAuthor('Nagybani Gastro', true);
+    $pdf->SetMargins(12, 12, 12); $pdf->SetAutoPageBreak(false); $pdf->AliasNbPages();
+    return $pdf;
+}
 function pl_build(array $o): string {
+    $pdf = pl_new('Szedéslista ' . $o['orderNo']);
+    pl_draw($pdf, $o);
+    return $pdf->Output('S');
+}
+/** Egy nap összes szedéslistája egy PDF-ben, konyhánként új lapon */
+function pl_build_many(array $orders, string $title): string {
+    $pdf = pl_new($title);
+    foreach ($orders as $o) pl_draw($pdf, $o);
+    return $pdf->Output('S');
+}
+function pl_draw(NB_PDF $pdf, array $o): void {
     [$catIdx, $prodIdx] = pl_order_index();
     $items = array_values((array)$o['items']);
     usort($items, function ($a, $b) use ($catIdx, $prodIdx) {
@@ -74,12 +93,6 @@ function pl_build(array $o): string {
         if ($ca !== $cb) return $ca <=> $cb;
         return ($prodIdx[mb_strtolower($a['product'] ?? $a['name'])] ?? 9999) <=> ($prodIdx[mb_strtolower($b['product'] ?? $b['name'])] ?? 9999);
     });
-    $pdf = new NB_PDF('P', 'mm', 'A4');
-    $pdf->AddFont('manrope', '', 'manrope.ttf', true);
-    $pdf->AddFont('manrope', 'B', 'manropeb.ttf', true);
-    $pdf->SetTitle('Szedéslista ' . $o['orderNo'], true); $pdf->SetAuthor('Nagybani Gastro', true);
-    $pdf->SetMargins(12, 12, 12); $pdf->SetAutoPageBreak(false); $pdf->AliasNbPages();
-    $pdf->footL = 'Szedéslista · ' . $o['orderNo'] . ' · ' . $o['company'] . ' · ' . m_day($o['deliveryDate']);
     $PAY = ['kártya' => 'Kártya', 'készpénz' => 'Készpénz', 'átutalás' => 'Átutalás'];
     $SRC = ['web' => 'Webes', 'email' => 'E-mail', 'photo' => 'Fotó', 'chat' => 'AI-csevegés', 'voice' => 'Szóban', 'admin' => 'Admin'];
     $W = 186; $X = 12;
@@ -87,6 +100,7 @@ function pl_build(array $o): string {
     $cols = [['Termék', 66], ['Kért', 24], ['Kiszedve', 16], ['Hiány', 14], ['Pótolva', 15], ['Ellenőrizve', 19], ['Mért / küldött', 32]];
 
     $pdf->AddPage();
+    $pdf->footL = 'Szedéslista · ' . $o['orderNo'] . ' · ' . $o['company'] . ' · ' . m_day($o['deliveryDate']);
     $page = 1;
     $bg = function () {};   // nyomtatásra: fehér lap (nincs festékpazarló háttér)
     $bg();
@@ -193,7 +207,6 @@ function pl_build(array $o): string {
     $pdf->SetXY($X + 110, $y + 8.6); $pdf->SetFont('manrope', 'B', 12); $pdf->ink('#17210f'); $pdf->Cell(60, 6, 'Rakodható');
     $pdf->SetXY($X + 110, $y + 14.6); $pdf->SetFont('manrope', '', 8); $pdf->ink('#56614f'); $pdf->MultiCell(36, 3.6, "minden kiszedve,\nhiány pótolva, ellenőrizve", 0, 'L');
     if (is_file(__DIR__ . '/van-pdf.png')) $pdf->Image(__DIR__ . '/van-pdf.png', $X + $W - 38, $y + 4, 32);
-    return $pdf->Output('S');
 }
 
 function pl_subject(array $o): string {
