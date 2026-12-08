@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Rendeléskezelő – Nagybani Gastro</title>
+<link rel="manifest" href="manifest-admin.json">
+<meta name="theme-color" content="#ffffff">
+<link rel="apple-touch-icon" href="app/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NG Admin">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..800&display=swap" rel="stylesheet">
@@ -398,6 +405,29 @@ mark.on{background:#f5c22c;box-shadow:0 0 0 3px rgba(245,194,44,.4)}
   .top a{padding:0 12px;font-size:13px!important;white-space:nowrap}
 }
 
+
+/* App telepítés + értesítés gomb */
+.inst-card{max-width:420px;margin:14px auto 0!important;padding:16px 18px!important}
+.inst-top{display:flex;align-items:center;gap:12px}
+.inst-top img{width:48px;height:48px;border-radius:14px;flex:none;box-shadow:0 6px 14px -8px rgba(23,40,18,.5)}
+.inst-top div{flex:1;min-width:0}
+.inst-top b{display:block;font-size:16px}
+.inst-top small{display:block;font-size:13px;color:var(--ink-2);line-height:1.4}
+.inst-x{flex:none;width:34px;height:34px;border-radius:50%;border:0;background:rgba(23,33,15,.06);font-size:20px;line-height:1;color:var(--ink-2)}
+.inst-card .btn{width:100%;margin-top:12px}
+.inst-steps{margin:12px 0 0;padding-left:20px;font-size:14.5px;line-height:1.6}
+.inst-note{margin:8px 0 0;font-size:12.5px;color:var(--ink-2);line-height:1.45}
+.ios-share{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;background:#e8f0ff;color:#2a6fdb;vertical-align:-6px}
+.ios-share svg{width:16px;height:16px}
+.push-btn{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--glass-b);background:rgba(255,255,255,.75);display:grid;place-items:center;color:var(--ink-2);margin-left:auto;cursor:pointer}
+.push-btn svg{width:20px;height:20px}
+.push-btn.on{background:var(--green);border-color:var(--green);color:#fff;box-shadow:0 8px 18px -10px rgba(47,138,60,.9)}
+.push-btn[data-st="off"]::after,.push-btn[data-st="ios"]::after{content:"";position:absolute;width:9px;height:9px;border-radius:50%;background:var(--tomato);transform:translate(11px,-11px)}
+.push-btn{position:relative}
+.push-btn + a{margin-left:0!important}
+
+.top a .sm{display:none}
+@media (max-width:480px){.top a .lg{display:none}.top a .sm{display:inline}.top .wrap{flex-wrap:nowrap!important}.top h1{flex:1}}
 .toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,10px);background:var(--forest);color:#fff;padding:12px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:50;max-width:calc(100vw - 32px);text-align:center}
 .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px;margin-top:10px}
 .imgs button{position:relative;aspect-ratio:1;padding:0;border-radius:12px;border:2px solid transparent;background:var(--mint);overflow:hidden}
@@ -556,7 +586,8 @@ mark.on{background:var(--pepper)!important}
     <button type="button" data-v="edit" data-m="dev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Termékek</button>
     <button type="button" data-v="ai" data-m="dev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Beállítások</button>
   </nav>
-  <a href="./">Rendelőfelület ›</a>
+  <button type="button" class="push-btn" id="push-btn" hidden aria-label="Értesítések"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></button>
+  <a href="./"><span class="lg">Rendelőfelület</span><span class="sm">Rendelő</span> ›</a>
 </div></header>
 
 <!-- Belépés -->
@@ -570,6 +601,7 @@ mark.on{background:var(--pepper)!important}
     <p class="err" id="l-err"></p>
     <button class="btn go" type="submit" id="l-btn">Belépés</button>
   </form>
+  <div class="card inst-card" id="install-card" hidden></div>
 </main>
 
 <!-- Szerkesztő -->
@@ -797,11 +829,10 @@ async function openEditor(){
   const hmap = { szedes:"pick", inbox:"inbox", osszesito:"sum", levelek:"mail" };
   let v = hmap[hv] || hv || ""; if(!VIEWS.includes(v)){ try{ v = sessionStorage.getItem("nb_view_" + MODE) || ""; }catch{} }
   if(!VIEWS.includes(v)) v = VIEWS[0];
-  showView(v);
-  if(hid && v === "inbox") openInbox(decodeURIComponent(hid));
-  if(hid && v === "pick") openPick(decodeURIComponent(hid));
-  if(MODE === "ops" && v !== "inbox") api({ action:"inbox_list", token }).then(d => { if(d.ok) $("#nav-n").textContent = d.items.filter(i => i.status === "new").length || ""; });
-  if(MODE === "ops") setInterval(() => { if(view !== "inbox" || !$("#ib-detail").hidden) api({ action:"inbox_list", token }).then(d => { if(d.ok) $("#nav-n").textContent = d.items.filter(i => i.status === "new").length || ""; }); else if($("#ib-detail").hidden) loadInbox(); }, 60000);
+  if(!(MODE === "ops" && route())) showView(v);
+  if(MODE === "ops") pushUI();
+  if(MODE === "ops" && v !== "inbox") api({ action:"inbox_list", token }).then(d => { if(d.ok) setNew(d.items.filter(i => i.status === "new").length); });
+  if(MODE === "ops") setInterval(() => { if(view !== "inbox" || !$("#ib-detail").hidden) api({ action:"inbox_list", token }).then(d => { if(d.ok) setNew(d.items.filter(i => i.status === "new").length); }); else if($("#ib-detail").hidden) loadInbox(); }, 60000);
 }
 function setDirty(v){
   dirty = v;
@@ -1056,7 +1087,7 @@ async function loadInbox(){
   const d = await api({ action:"inbox_list", token });
   if(!d.ok){ $("#ib-list").innerHTML = `<li class="empty2">${esc(d.error || "Nem sikerült betölteni.")}</li>`; return; }
   ibItems = d.items;
-  $("#nav-n").textContent = ibItems.filter(i => i.status === "new").length || "";
+  setNew(ibItems.filter(i => i.status === "new").length);
   renderInbox();
 }
 function stLabel(i){
@@ -1527,6 +1558,95 @@ async function downloadPdf(no){
   const bin = atob(d.data.split(",")[1]), u8 = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const url = URL.createObjectURL(new Blob([u8], { type:"application/pdf" })); const a = document.createElement("a"); a.href = url; a.download = d.name; a.target = "_blank"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+
+/* =========================================================
+   APP (PWA): telepítés, értesítések, ugrás a rendelésre
+   ========================================================= */
+const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const IS_STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let installEvt = null, swReg = null;
+if(MODE === "ops" && "serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw-admin.js", { scope:"kezelo.html" }).then(r => { swReg = r; pushUI(); }).catch(() => {});
+  navigator.serviceWorker.addEventListener("message", e => {
+    if(e.data && e.data.type === "open"){ const h = new URL(e.data.url).hash; if(h) location.hash = h; else location.hash = "#inbox"; }
+    if(e.data && e.data.type === "push" && token){ api({ action:"inbox_list", token }).then(d => { if(d.ok) setNew(d.items.filter(i => i.status === "new").length); }); if(view === "sum") loadSummary(); if(view === "inbox" && $("#ib-detail").hidden) loadInbox(); }
+  });
+}
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; installCard(); });
+addEventListener("appinstalled", () => { installEvt = null; installCard(); toast("Telepítve. Mostantól a főképernyőről indíthatod."); });
+function setNew(n){ $("#nav-n").textContent = n || ""; try{ n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); }catch(e){} }
+
+/* --- Telepítő kártya a belépési képernyőn --- */
+function installCard(){
+  const box = $("#install-card"); if(!box) return;
+  let hide = false; try{ hide = +localStorage.getItem("nb_install_hide") > Date.now(); }catch(e){}
+  if(MODE !== "ops" || IS_STANDALONE || hide){ box.hidden = true; return; }
+  let how;
+  if(installEvt) how = `<button class="btn go" type="button" id="inst-go">Telepítés</button>`;
+  else if(IS_IOS) how = `<ol class="inst-steps"><li>Nyisd meg ezt az oldalt <b>Safariban</b>.</li><li>Koppints a <b>Megosztás</b> gombra <span class="ios-share" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg></span> (lent középen).</li><li>Válaszd: <b>Főképernyőhöz adás</b>, majd <b>Hozzáadás</b>.</li></ol><p class="inst-note">Az értesítések iPhone-on csak a főképernyőről indított appban működnek (iOS 16.4 vagy újabb).</p>`;
+  else if(IS_ANDROID) how = `<ol class="inst-steps"><li>Nyisd meg a böngésző menüjét <b>(⋮)</b>.</li><li>Válaszd: <b>Alkalmazás telepítése</b> vagy <b>Hozzáadás a kezdőképernyőhöz</b>.</li></ol>`;
+  else how = `<p class="inst-note">Chrome-ban vagy Edge-ben a címsor jobb szélén lévő <b>Telepítés</b> ikonnal (⊕) teheted appá.</p>`;
+  box.innerHTML = `<div class="inst-top"><img src="app/icon-96.png" alt=""><div><b>Telepítsd appként</b><small>Nagybani Gastro Admin – egy koppintással indul, és szól, ha új rendelés jön.</small></div>
+    <button type="button" class="inst-x" id="inst-x" aria-label="Most nem">×</button></div>${how}`;
+  box.hidden = false;
+}
+document.addEventListener("click", async e => {
+  if(e.target.closest("#inst-go") && installEvt){ installEvt.prompt(); const r = await installEvt.userChoice.catch(() => ({})); if(r.outcome === "accepted") installEvt = null; installCard(); }
+  if(e.target.closest("#inst-x")){ try{ localStorage.setItem("nb_install_hide", Date.now() + 7 * 864e5); }catch(err){} installCard(); }
+});
+
+/* --- Értesítések be/ki --- */
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+async function pushState(){
+  if(!pushSupported() || !swReg) return "nosupport";
+  if(Notification.permission === "denied") return "denied";
+  const s = await swReg.pushManager.getSubscription().catch(() => null);
+  return s ? "on" : "off";
+}
+async function pushUI(){
+  const b = $("#push-btn"); if(!b || MODE !== "ops") return;
+  if(!token){ b.hidden = true; return; }
+  if(IS_IOS && !IS_STANDALONE){ b.hidden = false; b.dataset.st = "ios"; b.title = "Értesítésekhez előbb telepítsd a főképernyőre"; return; }
+  const st = await pushState(); b.hidden = st === "nosupport"; b.dataset.st = st;
+  b.classList.toggle("on", st === "on");
+  b.title = st === "on" ? "Értesítések bekapcsolva – koppints a kikapcsoláshoz" : st === "denied" ? "Az értesítések le vannak tiltva a böngészőben" : "Értesítések bekapcsolása";
+}
+function b64uToU8(s){ const p = "=".repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+function devLabel(){ const u = navigator.userAgent; return (IS_IOS ? "iPhone/iPad" : IS_ANDROID ? "Android" : /Windows/.test(u) ? "Windows" : /Mac/.test(u) ? "Mac" : "Eszköz") + (IS_STANDALONE ? " (app)" : " (böngésző)"); }
+async function pushToggle(){
+  const b = $("#push-btn"), st = b.dataset.st;
+  if(st === "ios"){ toast("iPhone-on előbb add hozzá a főképernyőhöz (Megosztás → Főképernyőhöz adás), és onnan nyisd meg – ott kapcsolhatod be az értesítéseket."); return; }
+  if(st === "denied"){ toast("Az értesítések le vannak tiltva. A böngésző / telefon beállításaiban engedélyezd ennél az oldalnál.", true); return; }
+  if(st === "on"){
+    const s = await swReg.pushManager.getSubscription(); if(s){ await api({ action:"push_unsub", token, endpoint:s.endpoint }); await s.unsubscribe().catch(() => {}); }
+    toast("Értesítések kikapcsolva ezen az eszközön."); pushUI(); return;
+  }
+  const perm = await Notification.requestPermission();
+  if(perm !== "granted"){ pushUI(); toast("Nem engedélyezted az értesítéseket.", true); return; }
+  const k = await api({ action:"push_key", token }); if(!k.ok){ toast(k.error || "Nem sikerült.", true); return; }
+  try{
+    const s = await swReg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:b64uToU8(k.key) });
+    const d = await api({ action:"push_sub", token, sub:s.toJSON(), label:devLabel() });
+    if(!d.ok) throw new Error(d.error);
+    await api({ action:"push_test", token });
+    toast("Értesítések bekapcsolva. Küldtünk egy próbaértesítést.");
+  }catch(err){ toast("Nem sikerült bekapcsolni az értesítéseket: " + (err.message || err), true); }
+  pushUI();
+}
+$("#push-btn")?.addEventListener("click", pushToggle);
+/* Ugrás értesítésből / linkből: #inbox/ID, #szedes/NB-0012, #osszesito/2026-12-09 */
+addEventListener("hashchange", () => { if(token) route(); });
+function route(){
+  const [hv, hid] = (location.hash.slice(1) || "").split("/");
+  const v = { szedes:"pick", inbox:"inbox", osszesito:"sum", levelek:"mail" }[hv]; if(!v || !VIEWS.includes(v)) return false;
+  if(v === "sum" && hid && /^\d{4}-\d{2}-\d{2}$/.test(hid)) $("#s-date").value = hid;
+  if(v !== view || (v === "sum" && hid)) showView(v);
+  if(hid && v === "inbox") openInbox(decodeURIComponent(hid));
+  if(hid && v === "pick") openPick(decodeURIComponent(hid));
+  return true;
+}
+installCard();
 
 /* =========================================================
    ÖSSZESÍTŐ

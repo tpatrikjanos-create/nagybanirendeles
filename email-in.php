@@ -22,6 +22,7 @@ elog('indul (PHP ' . PHP_VERSION . ')');
 register_shutdown_function(function () { $e = error_get_last(); if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) elog('HIBA: ' . $e['message'] . ' (' . basename($e['file']) . ':' . $e['line'] . ')'); });
 require __DIR__ . '/ai-lib.php';
 require __DIR__ . '/mail-lib.php';
+if (is_file(__DIR__ . '/push-lib.php')) require __DIR__ . '/push-lib.php';
 if (!is_dir(DATA_DIR)) @mkdir(DATA_DIR, 0750, true);
 if (!is_file(DATA_DIR . '/.htaccess')) @file_put_contents(DATA_DIR . '/.htaccess', "Require all denied\nDeny from all\n");
 
@@ -135,6 +136,7 @@ if (preg_match('/\[#([0-9]{6}-[0-9]{6}-[a-f0-9]{5})\]/', $subject, $mm) && ($ori
     if (($orig['status'] ?? '') === 'new' && ai_key() !== '') inbox_parse($orig);
     inbox_save($orig);
     m_send_ai_notice($orig, 'reply');
+    if (function_exists('push_notify')) push_notify('Válasz érkezett · ' . (($orig['parsed']['company'] ?? '') ?: $fromEmail), 'A vevő válaszolt a „megkaptuk” levelünkre.', 'inbox/' . $orig['id'], 'inbox-' . $orig['id']);
     elog('válasz: ' . $orig['id'] . ' (' . $fromEmail . ')');
     exit(0);
 }
@@ -150,7 +152,13 @@ if (ai_key() !== '') inbox_parse($item); else $item['parseError'] = 'Az AI nincs
 $n = count($item['parsed']['items'] ?? []);
 inbox_save($item);
 // Értesítések: nekünk (info@), és a vevőnek, hogy megkaptuk és átnézzük (a kérdésekkel)
-if ($n > 0 || $item['parseError'] !== '') m_send_ai_notice($item, 'new');
+if ($n > 0 || $item['parseError'] !== '') {
+    m_send_ai_notice($item, 'new');
+    $nq = count($item['parsed']['questions'] ?? []);
+    if (function_exists('push_notify')) push_notify('Új e-mailes rendelés · ' . (($item['parsed']['company'] ?? '') ?: $fromEmail),
+        $item['parseError'] !== '' ? 'Az AI nem tudta kiolvasni – nyisd meg és vidd fel kézzel.'
+            : $n . ' tétel' . ($nq ? ' · ' . $nq . ' kérdés' : ' · kész az elfogadásra') . ' – jóváhagyásra vár', 'inbox/' . $id, 'inbox-' . $id);
+}
 if ($n > 0) { $item['pendingMailAt'] = m_send_pending($item) ? date('c') : ''; inbox_save($item); }
 elog('mentve: ' . $id . ' (' . $fromEmail . ', ' . $n . ' tétel' . ($item['parseError'] ? ', AI: ' . $item['parseError'] : '') . ')');
 exit(0);

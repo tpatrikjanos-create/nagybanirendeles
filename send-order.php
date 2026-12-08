@@ -262,6 +262,10 @@ $sent = $email === '' ? true : m_send($email, ($INTERNAL ? "Rendelését elfogad
     ['kind' => 'confirm', 'ref' => [$orderNo, (string)($data['inboxId'] ?? '')], 'company' => $company]);
 if (NOTIFY_EMAIL !== '') m_send(NOTIFY_EMAIL, "Új rendelés · $company · $dateShort $arriveS · $orderNo", $textInternal, $htmlInternal, $email ?: FROM_EMAIL, m_imgs(false), [],
     ['kind' => 'order', 'ref' => [$orderNo, (string)($data['inboxId'] ?? '')], 'company' => $company]);
+if (!$INTERNAL && is_file(__DIR__ . '/push-lib.php')) {    // értesítés a rendeléskezelő appba (az elfogadott AI-rendelésről már szólt)
+    require_once __DIR__ . '/push-lib.php';
+    push_notify('Új rendelés · ' . $company, $SOURCE[$source] . ' · ' . $dateShort . ' · ' . $arriveS . ' · ' . count($clean) . ' tétel', 'osszesito/' . $date, 'order-' . $orderNo);
+}
 if (!$sent) {
     error_log("send-order.php: mail() sikertelen ($orderNo, $email)");
     out(200, ['ok' => false, 'orderNo' => $orderNo, 'error' => 'Az e-mail küldése nem sikerült.']);

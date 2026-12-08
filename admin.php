@@ -206,7 +206,7 @@ case 'login':
 $ROLE = check_token($cfg, (string)($in['token'] ?? ''));
 if ($ROLE === '') fail(401, 'Lejárt a belépés. Lépj be újra.');
 const OPS_ACTIONS = ['inbox_list', 'inbox_get', 'inbox_file', 'inbox_add', 'inbox_accept', 'inbox_delete', 'summary', 'alias', 'order_cancel',
-    'pick_list', 'pick_get', 'pick_set', 'picklist_pdf', 'picklist_send', 'picklist_day', 'whoami', 'mail_list', 'mail_get'];
+    'pick_list', 'pick_get', 'pick_set', 'picklist_pdf', 'picklist_send', 'picklist_day', 'push_key', 'push_sub', 'push_unsub', 'push_test', 'whoami', 'mail_list', 'mail_get'];
 if ($ROLE === 'ops' && !in_array($action, OPS_ACTIONS, true)) fail(403, 'Ehhez a fejlesztői belépés kell.');
 
 switch ($action) {
@@ -492,6 +492,32 @@ case 'order_cancel':  // rendelés törlése (minden tételével) / visszavétel
         try { require_once __DIR__ . '/picklist.php'; pl_send_cancel($o); } catch (Throwable $e) { error_log('order_cancel: ' . $e->getMessage()); }
     }
     out(200, ['ok' => true]);
+
+/* ---------- Értesítések (web push) ---------- */
+case 'push_key':
+    require_once __DIR__ . '/push-lib.php';
+    try { out(200, ['ok' => true, 'key' => push_vapid()['public'], 'count' => count(push_json('push-subs.json'))]); }
+    catch (Throwable $e) { fail(500, 'A tárhely nem tud értesítési kulcsot készíteni (openssl).'); }
+
+case 'push_sub':     // {sub:{endpoint, keys:{p256dh, auth}}, label}
+    require_once __DIR__ . '/push-lib.php';
+    $sub = (array)($in['sub'] ?? []); $ep = (string)($sub['endpoint'] ?? '');
+    if (!preg_match('#^https://[^\s"<>]+$#', $ep) || empty($sub['keys']['p256dh']) || empty($sub['keys']['auth'])) fail(422, 'Hibás feliratkozás.');
+    $subs = push_json('push-subs.json');
+    $subs[substr(hash('sha256', $ep), 0, 16)] = ['endpoint' => $ep, 'keys' => ['p256dh' => (string)$sub['keys']['p256dh'], 'auth' => (string)$sub['keys']['auth']],
+        'label' => mb_substr((string)($in['label'] ?? ''), 0, 60), 'at' => date('c')];
+    push_save('push-subs.json', $subs);
+    out(200, ['ok' => true, 'count' => count($subs)]);
+
+case 'push_unsub':
+    require_once __DIR__ . '/push-lib.php';
+    $subs = push_json('push-subs.json'); unset($subs[substr(hash('sha256', (string)($in['endpoint'] ?? '')), 0, 16)]); push_save('push-subs.json', $subs);
+    out(200, ['ok' => true]);
+
+case 'push_test':
+    require_once __DIR__ . '/push-lib.php';
+    $n = push_send_all(['title' => 'Nagybani Gastro Admin', 'body' => 'Az értesítések működnek ezen az eszközön.', 'url' => (string)($cfg['baseUrl'] ?? '') . 'kezelo.html', 'tag' => 'test']);
+    out(200, ['ok' => $n > 0, 'sent' => $n, 'error' => $n ? '' : 'Nem sikerült értesítést küldeni.']);
 
 /* ---------- Kiküldött levelek ---------- */
 case 'mail_list':   // {q, kind, refs[], page}
