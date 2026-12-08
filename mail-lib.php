@@ -215,30 +215,30 @@ function m_ai_lines(array $parsed): array {
     ];
     return $out;
 }
-/** A vevőnek: „Megkaptuk, megerősítésre vár” – kérdés nélkül. A tárgyban a hivatkozás, hogy egy esetleges válasz ide kötődjön. */
+/** A vevőnek: „A rendelése beérkezett” – kérdés nélkül. A tárgyban a hivatkozás, hogy egy esetleges válasz ide kötődjön. */
 function m_send_pending(array $item): bool {
     $to = (string)($item['fromEmail'] ?? ''); $p = (array)($item['parsed'] ?? []);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
     $company = (string)($p['company'] ?? '');
     $ref = '[#' . $item['id'] . ']';
     $hero = '<div style="font-size:15px;color:' . M_MUTED . '">Kedves Partnerünk!</div>'
-        . '<div style="font-size:25px;line-height:1.15;font-weight:800;letter-spacing:-.5px;color:' . M_INK . ';margin:6px 0 8px">Megkaptuk a rendelését!</div>'
-        . '<div style="font-size:14.5px;line-height:1.55;color:' . M_MUTED . '">Kollégánk átnézi, és hamarosan küldjük a <b style="color:' . M_INK . '">végleges visszaigazolást</b> a rendelt tételekkel és a szállítás idejével. Addig nincs teendője.</div>'
+        . '<div style="font-size:25px;line-height:1.15;font-weight:800;letter-spacing:-.5px;color:' . M_INK . ';margin:6px 0 8px">Rendelése beérkezett!</div>'
+        . '<div style="font-size:14.5px;line-height:1.55;color:' . M_MUTED . '">Köszönjük, megkaptuk a rendelését.</div>'
         . '<div style="margin-top:14px">' . m_truck(190) . '</div>';
     $info = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:-5px"><tr>'
-        . m_cell('Állapot', 'Megerősítésre vár', '#fff1c2', '#5c4300')
-        . m_cell('Beérkezett', m_h(m_day(date('Y-m-d')) . ' ' . date('H:i')))
+        . m_cell('Állapot', 'Beérkezett', M_MINT, M_GREEN_D)
+        . m_cell('Beérkezés ideje', m_h(m_day(date('Y-m-d')) . ' ' . date('H:i')))
         . '</tr></table>'
-        . '<div style="font-size:13.5px;line-height:1.5;color:' . M_MUTED . ';margin-top:12px">Sürgős módosítás esetén hívjon minket: <a href="tel:+36707729373" style="color:' . M_GREEN_D . ';font-weight:800;text-decoration:none">' . PHONE . '</a></div>';
-    $html = m_wrap('Megkaptuk a rendelését, hamarosan visszaigazoljuk.',
-        m_header(m_pill('MEGERŐSÍTÉSRE VÁR', '#fff1c2', '#7a5a00'))
+        . '<div style="font-size:13.5px;line-height:1.5;color:' . M_MUTED . ';margin-top:12px">Kérdés vagy módosítás esetén hívjon minket: <a href="tel:+36707729373" style="color:' . M_GREEN_D . ';font-weight:800;text-decoration:none">' . PHONE . '</a></div>';
+    $html = m_wrap('Köszönjük, rendelése beérkezett hozzánk.',
+        m_header(m_pill('BEÉRKEZETT', M_MINT, M_GREEN_D))
         . m_card($hero, '24px', 'background:#f4f8f1;')
         . m_card($info, '17px')
         . m_card(m_sign()),
-        'Ez automatikus visszajelzés. A rendelés a visszaigazolással válik véglegessé.');
-    $text = "Kedves Partnerünk!\n\nMegkaptuk a rendelését. Kollégánk átnézi, és hamarosan küldjük a végleges visszaigazolást.\n"
-          . "Sürgős módosítás esetén hívjon minket: " . PHONE . "\n\nÜdvözlettel,\nNagybani Gastro Zrt.\n";
-    return m_send($to, 'Megkaptuk a rendelését – megerősítésre vár ' . $ref, $text, $html, FROM_EMAIL, m_imgs(true), [],
+        'Ez automatikus visszajelzés a rendelése beérkezéséről.');
+    $text = "Kedves Partnerünk!\n\nKöszönjük, megkaptuk a rendelését.\n"
+          . "Kérdés vagy módosítás esetén hívjon minket: " . PHONE . "\n\nÜdvözlettel,\nNagybani Gastro Zrt.\n";
+    return m_send($to, 'Rendelése beérkezett ' . $ref, $text, $html, FROM_EMAIL, m_imgs(true), [],
         ['kind' => 'pending', 'ref' => [$item['id']], 'company' => $company]);
 }
 /** Belső értesítő: új (vagy megválaszolt) AI-rendelés vár jóváhagyásra */

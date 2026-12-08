@@ -431,6 +431,17 @@ mark.on{background:#f5c22c;box-shadow:0 0 0 3px rgba(245,194,44,.4)}
 .unitf{display:block;min-width:0}
 .unitf .field{width:100%}
 .ol .field.odd{border-color:#e8a910!important;background:#fff8dc!important}
+.acc-ov{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(14,30,16,.35);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.acc-card{width:100%;max-width:460px;background:#fff;border-radius:26px;padding:22px 22px 16px;box-shadow:0 30px 70px -30px rgba(14,30,16,.6);animation:qin .25s cubic-bezier(.2,.8,.2,1)}
+@keyframes qin{from{transform:translateY(14px);opacity:0}}
+.acc-card h3{margin:0;font-size:22px;letter-spacing:-.02em}
+.acc-sub{margin:4px 0 14px;color:var(--ink-2);font-size:13.5px;font-weight:700}
+.acc-q{margin:0 0 8px;font-size:14.5px;line-height:1.45}
+.acc-card .field{width:100%;height:48px}
+.acc-btns{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.acc-btns .btn{width:100%;height:50px}
+.acc-btns [hidden]{display:none}
+.acc-card .err{margin:8px 0 0}
 .toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,10px);background:var(--forest);color:#fff;padding:12px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:50;max-width:calc(100vw - 32px);text-align:center}
 .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px;margin-top:10px}
 .imgs button{position:relative;aspect-ratio:1;padding:0;border-radius:12px;border:2px solid transparent;background:var(--mint);overflow:hidden}
@@ -646,7 +657,7 @@ mark.on{background:var(--pepper)!important}
 <main class="wrap" id="v-mail" hidden>
   <div class="bar2" id="ml-bar">
     <input class="field" id="ml-q" type="search" placeholder="Keresés: konyha, e-mail cím, rendelésszám" style="flex:1 1 300px;min-width:240px;height:42px">
-    <div class="seg" id="ml-kind"><button type="button" data-k="" class="on">Mind</button><button type="button" data-k="confirm">Visszaigazolás</button><button type="button" data-k="pending">Megkaptuk</button><button type="button" data-k="order">Új rendelés</button><button type="button" data-k="ai_notice">AI-rendelés</button><button type="button" data-k="picklist">Szedéslista</button><button type="button" data-k="cancel">Törlés</button></div>
+    <div class="seg" id="ml-kind"><button type="button" data-k="" class="on">Mind</button><button type="button" data-k="confirm">Visszaigazolás</button><button type="button" data-k="pending">Beérkezett</button><button type="button" data-k="order">Új rendelés</button><button type="button" data-k="ai_notice">AI-rendelés</button><button type="button" data-k="picklist">Szedéslista</button><button type="button" data-k="cancel">Törlés</button></div>
     <span class="refchip" id="ml-ref" hidden>Csak: <b id="ml-ref-t"></b> <button type="button" id="ml-ref-x" aria-label="Szűrés törlése">×</button></span>
   </div>
   <ul class="ib-list" id="ml-list"></ul>
@@ -1205,7 +1216,7 @@ function renderInboxItem(){
   $("#ib-detail").innerHTML = `
   <div class="ib-head">
     <button class="btn ghost" type="button" id="ib-back">‹ Vissza</button>
-    <div class="t"><b>${esc(o.company || it.from || "Ismeretlen feladó")}</b><small>${it.source === "photo" ? "Fotós rendelés" : "E-mailes rendelés"} · ${esc(new Date(it.receivedAt).toLocaleString("hu-HU", { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" }))}${it.pendingMailAt ? " · a vevő megkapta a „megkaptuk” levelet" : ""}</small></div>
+    <div class="t"><b>${esc(o.company || it.from || "Ismeretlen feladó")}</b><small>${it.source === "photo" ? "Fotós rendelés" : "E-mailes rendelés"} · ${esc(new Date(it.receivedAt).toLocaleString("hu-HU", { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" }))}${it.pendingMailAt ? " · a vevő megkapta a „beérkezett” levelet" : ""}</small></div>
     <button class="btn ghost" type="button" id="o-mails">Levelek</button>
     ${locked ? `<span class="st ok">Elfogadva · ${esc(it.orderNo || "")}</span>` : `<button class="btn danger" type="button" id="o-del">${IC_TRASH}Törlés</button>`}
   </div>
@@ -1355,14 +1366,45 @@ $("#ib-detail").addEventListener("click", async e => {
   }
   if(t.id === "o-accept"){
     const pr = acceptProblem(); if(pr){ $("#o-err").textContent = pr; return; }
-    const o = ibOrder, lines = o.lines.filter(l => l.qty > 0 && (l.id || l.name.trim()));
-    t.disabled = true; t.textContent = "Rögzítés…";
-    const d = await api({ action:"inbox_accept", token, id:ibCur.id, order:{ company:o.company, email:o.email, deliveryDate:o.deliveryDate, arriveFrom:o.arriveFrom, hasKey:o.hasKey, payment:o.payment,
-      items: lines.map(l => l.id ? { id:l.id, variant:l.variant, qty:l.qty, unit:l.unit, note:l.note, orig:l.orig, learn:l.learn } : { text:l.name.trim(), qty:l.qty, unit:l.unit, note:l.note }) } });
-    if(!d.orderNo){ t.disabled = false; t.textContent = "Elfogadás"; $("#o-err").textContent = d.error || "Nem sikerült rögzíteni."; return; }
-    toast(`Elfogadva: ${d.orderNo}. ${o.email ? "A vevő megkapta a visszaigazolást, " : ""}a szedéslista elment.`); ibOrder = null; loadInbox();
+    acceptDialog();
   }
+
 });
+/* Elfogadás: megkérdezzük, menjen-e visszaigazoló e-mail, és melyik címre */
+const okMail = m => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m || "");
+function acceptDialog(){
+  const o = ibOrder; syncOrder();
+  const has = okMail(o.email);
+  const ov = document.createElement("div"); ov.className = "acc-ov"; ov.id = "acc-ov";
+  ov.innerHTML = `<div class="acc-card" role="dialog" aria-modal="true" aria-labelledby="acc-t">
+    <h3 id="acc-t">Elfogadod a rendelést?</h3>
+    <p class="acc-sub">${esc(o.company)} · ${esc(dayLabel(o.deliveryDate))} · ${esc(arr(o))} · ${o.lines.filter(l => l.qty > 0).length} tétel</p>
+    <p class="acc-q">${has ? "Küldjünk visszaigazoló e-mailt a vevőnek erre a címre?" : "Ennél a rendelésnél nincs e-mail-cím, így visszaigazolást nem küldünk. A szedéslista ugyanúgy elmegy. Ha mégis küldenél, írd be a címet:"}</p>
+    <input class="field" id="acc-mail" type="email" value="${esc(o.email || "")}" placeholder="vevo@pelda.hu">
+    <div class="acc-btns">
+      <button class="btn go" type="button" id="acc-send" ${has ? "" : "hidden"}>Elfogadás és e-mail küldése</button>
+      <button class="btn ${has ? "ghost" : "go"}" type="button" id="acc-nomail">Elfogadás e-mail nélkül</button>
+      <button class="btn ghost" type="button" id="acc-cancel">Mégse</button>
+    </div>
+    <p class="err" id="acc-err"></p></div>`;
+  document.body.appendChild(ov);
+  const inp = $("#acc-mail");
+  inp.addEventListener("input", () => { const v = okMail(inp.value.trim()); $("#acc-send").hidden = !v; $("#acc-nomail").className = "btn " + (v ? "ghost" : "go"); });
+  ov.addEventListener("click", e => { if(e.target === ov || e.target.id === "acc-cancel") ov.remove(); });
+  $("#acc-send").addEventListener("click", () => doAccept(inp.value.trim(), false));
+  $("#acc-nomail").addEventListener("click", () => doAccept(okMail(inp.value.trim()) ? inp.value.trim() : "", true));
+}
+async function doAccept(email, noMail){
+  const o = ibOrder, lines = o.lines.filter(l => l.qty > 0 && (l.id || l.name.trim()));
+  document.querySelectorAll("#acc-ov button").forEach(b => b.disabled = true);
+  const d = await api({ action:"inbox_accept", token, id:ibCur.id, order:{ company:o.company, email, noMail, deliveryDate:o.deliveryDate, arriveFrom:o.arriveFrom, hasKey:o.hasKey, payment:o.payment,
+    items: lines.map(l => l.id ? { id:l.id, variant:l.variant, qty:l.qty, unit:l.unit, note:l.note, orig:l.orig, learn:l.learn } : { text:l.name.trim(), qty:l.qty, unit:l.unit, note:l.note }) } });
+  if(!d.orderNo){ document.querySelectorAll("#acc-ov button").forEach(b => b.disabled = false); $("#acc-err").textContent = d.error || "Nem sikerült rögzíteni."; return; }
+  $("#acc-ov")?.remove();
+  toast(`Elfogadva: ${d.orderNo}. ${email && !noMail ? "Visszaigazolás elküldve: " + email + ". " : "Visszaigazoló e-mail nem ment. "}A szedéslista elment.`);
+  ibOrder = null; loadInbox();
+}
+
 /* Kézi felvitel: fotó vagy beillesztett levél */
 async function fileToData(f){
   return new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(f);
@@ -1516,7 +1558,7 @@ $("#pk-refresh").addEventListener("click", loadPick);
 /* =========================================================
    LEVELEK – minden automatikusan kiküldött e-mail (90 napig)
    ========================================================= */
-const MKIND = { confirm:["Visszaigazolás", "vevőnek"], pending:["Megkaptuk", "vevőnek"], order:["Új rendelés", "belső"], ai_notice:["AI-rendelés", "belső"], picklist:["Szedéslista", "belső"], cancel:["Törlés", "belső"] };
+const MKIND = { confirm:["Visszaigazolás", "vevőnek"], pending:["Beérkezett", "vevőnek"], order:["Új rendelés", "belső"], ai_notice:["AI-rendelés", "belső"], picklist:["Szedéslista", "belső"], cancel:["Törlés", "belső"] };
 let mlKind = "", mlRefs = [], mlPage = 0, mlItems = [];
 function openMails(refs, label){
   mlRefs = refs || []; mlKind = ""; $("#ml-q").value = "";

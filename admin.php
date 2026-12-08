@@ -432,7 +432,7 @@ case 'inbox_accept':
     }
     $GLOBALS['NB_INTERNAL_ORDER'] = [
         'company' => (string)($o['company'] ?? ''), 'email' => (string)($o['email'] ?? ''), 'deliveryDate' => (string)($o['deliveryDate'] ?? ''),
-        'arriveFrom' => (string)($o['arriveFrom'] ?? ''), 'hasKey' => !empty($o['hasKey']), 'inboxId' => $it['id'], 'payment' => (string)($o['payment'] ?? ''), 'source' => $it['source'] === 'photo' ? 'photo' : 'email', 'items' => $items,
+        'arriveFrom' => (string)($o['arriveFrom'] ?? ''), 'hasKey' => !empty($o['hasKey']), 'inboxId' => $it['id'], 'noMail' => !empty($o['noMail']), 'payment' => (string)($o['payment'] ?? ''), 'source' => $it['source'] === 'photo' ? 'photo' : 'email', 'items' => $items,
     ];
     // A rendelés rögzítését és a leveleket a send-order.php végzi; a sikeres válasz előtt jelöljük meg a tételt.
     register_shutdown_function(function () use ($it) {

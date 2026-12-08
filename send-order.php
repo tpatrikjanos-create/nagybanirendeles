@@ -258,7 +258,8 @@ if (PICKLIST_EMAIL !== '' && is_file(__DIR__ . '/picklist.php')) {
     } catch (Throwable $e) { error_log('send-order.php: szedéslista hiba: ' . $e->getMessage()); }
 }
 
-$sent = $email === '' ? true : m_send($email, ($INTERNAL ? "Rendelését elfogadtuk ($orderNo)" : "Megrendelését rögzítettük ($orderNo)") . ' – Nagybani Gastro', $text, $html, FROM_EMAIL, m_imgs(true), [],
+$noMail = $INTERNAL && !empty($data['noMail']);     // a rendeléskezelőben "e-mail nélkül" fogadták el
+$sent = ($email === '' || $noMail) ? true : m_send($email, ($INTERNAL ? "Rendelését elfogadtuk ($orderNo)" : "Megrendelését rögzítettük ($orderNo)") . ' – Nagybani Gastro', $text, $html, FROM_EMAIL, m_imgs(true), [],
     ['kind' => 'confirm', 'ref' => [$orderNo, (string)($data['inboxId'] ?? '')], 'company' => $company]);
 if (NOTIFY_EMAIL !== '') m_send(NOTIFY_EMAIL, "Új rendelés · $company · $dateShort $arriveS · $orderNo", $textInternal, $htmlInternal, $email ?: FROM_EMAIL, m_imgs(false), [],
     ['kind' => 'order', 'ref' => [$orderNo, (string)($data['inboxId'] ?? '')], 'company' => $company]);
