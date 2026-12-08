@@ -11,7 +11,7 @@
  */
 defined('DATA_DIR') || define('DATA_DIR', __DIR__ . '/rendelesek');
 defined('CATALOG')  || define('CATALOG', __DIR__ . '/catalog.json');
-defined('AI_MODEL') || define('AI_MODEL', 'claude-sonnet-5-5');
+defined('AI_MODEL') || define('AI_MODEL', 'claude-haiku-5-5');
 defined('AI_TZ')    || define('AI_TZ', 'Europe/Budapest');
 const AI_FREE_UNITS = ['kg', 'db', 'doboz', 'csomó', 'köteg', 'csomag', 'zsák'];
 
