@@ -520,10 +520,11 @@ case 'mail_get':
 case 'pick_list':   // egy nap rendelései a szedés állapotával
     $date = (string)($in['date'] ?? '');
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) fail(422, 'Hibás dátum.');
-    $today = date('Y-m-d');
-    if ($date < $today) $date = $today;          // múltbeli nap nem szedhető
+    // a szedés a szállítás előtti napon történik: a mai (és korábbi) szállítások szedése már nem látszik
+    $today = date('Y-m-d', strtotime('+1 day'));
+    if ($date < $today) $date = $today;
     $cancel = jfile('cancelled.json'); $pick = jfile('picking.json'); $list = [];
-    // a múltbeli (be nem fejezett) szedések törlődnek
+    // a lejárt (be nem fejezett) szedések törlődnek
     $dates = []; foreach (read_orders() as $o) $dates[$o['orderNo'] ?? ''] = $o['deliveryDate'] ?? '';
     $old = array_filter(array_keys($pick), fn($no) => ($dates[$no] ?? '') < $today);
     if ($old) { foreach ($old as $no) unset($pick[$no]); jsave('picking.json', $pick); }
